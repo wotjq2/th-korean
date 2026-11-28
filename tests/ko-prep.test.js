@@ -216,6 +216,10 @@ test('config.json: 초성체·요즘 말·귀여운 말끝 (2026-11-26, 구글 e
   assert.equal(p('밥약 있어'), '밥 먹기로 한 약속 있어'); // 'I have rice medicine'
   assert.equal(p('번따 당했어'), '모르는 사람이 내 전화번호를 물어봤어'); // 'I got hit hard'
   assert.equal(p('번개가 쳤어'), '번개가 쳤어');
+  // 중국 여자를 낮춰 부르는 말 — 사전에 없어 구글이 소리대로 옮긴다(zh 春庄女, en Chunjangnyeo). 낮춤은 빼고 뜻만(구글도 짱깨녀 = 中国女孩)
+  assert.equal(p('춘장녀가 왔어'), '중국 여자가 왔어');
+  assert.equal(p('저 춘장녀 누구야?'), '저 중국 여자 누구야?');
+  assert.equal(p('춘장 볶아서 짜장 만들자'), '춘장 볶아서 짜장 만들자');
   // 2026-11-28 검토(말뭉치 44만 줄에 돌려 보고 구글 en·vi·ja·th 로 확인): 다른 낱말을 먹거나, 말이 겹치거나, 뜻이 뒤집히던 것
   for (const s of [
     '이름은 무엇입니까', // '제 이름은 …' = 'What is my name'

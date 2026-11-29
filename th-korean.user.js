@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.37.3
+// @version      1.37.4
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -7082,6 +7082,14 @@
         return { ...r, thai: r.thai && `${head ? laugh + ' ' : ''}${r.thai}${tail ? ' ' + laugh : ''}` };
       }
     }
+    // 끝에 붙은 울음(ㅠㅠ)·이모지·이모티콘(^^ ;; ♡)·말줄임(…)도 떼고 옮긴 뒤 붙인다 — 울음은 😢(한국어 다듬기와 같게), 나머지는
+    // 그대로. 붙어 있으면 '고마워 😊'·'미안ㅠㅠ'·'알았어^^' 가 통째 항목과 안 맞아 구글로 갔고, '뭐 해? 😊' 는 물음표가 끝이 아니라
+    // 서술 값에 맞았다(2026-11-29). 태국어 대화 엔진은 예전부터 떼어 찾는다(chatLine).
+    const deco = talk && splitTailDeco(value);
+    if (deco && HANGUL.test(deco.core)) {
+      const r = await koreanToLang(deco.core, lang, opt);
+      return { ...r, thai: r.thai && `${r.thai} ${deco.tail}` };
+    }
     if (talk && speakerFemale() && lang.glossaryF) {
       const f = await langGlossaryLookup(value, { glossary: lang.glossaryF }).catch(() => '');
       if (f) return { thai: speechSwap(f, lang), via: '용어집' };
@@ -10201,6 +10209,18 @@
   }
   // 이모지·이모티콘(^^ ;; ♡). 붙어 있으면 '잘 자 😊' 가 통째 항목 '잘자' 와 안 맞는다 — 떼어 찾고 끝에 그대로 붙인다.
   const EMOJI_RUN = /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[‍️\u{1f3fb}-\u{1f3ff}])+|\^[_\-.]?\^+|;{2,}|[♡♥]+/gu;
+  // 말 끝의 꾸밈(울음 ㅠㅠ·이모지·^^·…)을 뗀다: { core, tail } — tail 의 울음은 😢. 꾸밈이 없거나 꾸밈뿐이면 null.
+  // 웃음(ㅋㅋ·ㅎㅎ)은 여기서 떼지 않는다(그 언어 웃음으로 바꾸는 길이 따로 — koreanToLang).
+  let tailDecoRe = null;
+  function splitTailDeco(value) {
+    tailDecoRe = tailDecoRe || new RegExp(`(?:\\s|[ㅠㅜ]+|…+|${EMOJI_RUN.source})+$`, 'u');
+    const s = String(value || '');
+    const m = tailDecoRe.exec(s);
+    if (!m) return null;
+    const core = s.slice(0, m.index).trim();
+    const tail = m[0].replace(/[ㅠㅜ]+/g, ' 😢 ').replace(/\s+/g, ' ').trim();
+    return core && tail ? { core, tail } : null;
+  }
 
   // 태국어 존댓말 끝(ครับ/ค่ะ). 말하는 사람의 성별로 갈린다. 구글 번역은 성별을 몰라 존댓말
   // 물음에 คะ(여자 말)를 붙이곤 한다 — 설정이 있으면 번역이 붙인 끝말은 떼고, 한국어를

@@ -150,6 +150,28 @@ test('웃음: ㅋㅋ·ㅎㅎ 는 떼고 옮긴 뒤 그 언어 웃음으로 — �
   assert.equal((await s2.peek('koreanToLang')('ㅋㅋ 웃겨', lang(s2, 'ru'))).thai, 'MT(하하 웃겨)');
 });
 
+test('끝 꾸밈: ㅠㅠ·이모지·^^·… 는 떼고 옮긴 뒤 붙인다(울음은 😢) — 뗀 나머지가 용어집에 맞으면 용어집', async () => {
+  const files = { 'glossary-es.txt': '# === 한국어기초사전 끝 — 아래는 직접 고른 말 ===\n고마워=Gracias\n미안=Lo siento\n뭐 해=¿Qué haces?\n밥 먹었어=Ya comí\n' };
+  const g = google((q) => `MT(${q})`);
+  const s = load({ config: noReg, glossaryFiles: files, http: g.http });
+  const es = lang(s, 'es');
+  const k2l = s.peek('koreanToLang');
+  assert.deepEqual(JSON.parse(JSON.stringify(await k2l('고마워 😊', es))), { thai: 'Gracias 😊', via: '용어집' });
+  assert.equal((await k2l('미안ㅠㅠ', es)).thai, 'Lo siento 😢');
+  assert.equal((await k2l('고마워^^', es)).thai, 'Gracias ^^');
+  assert.equal((await k2l('고마워…', es)).thai, 'Gracias …');
+  assert.equal((await k2l('고마워!! 👍👍', es)).thai, 'Gracias 👍👍');
+  assert.equal((await k2l('고마워ㅋㅋ 😊', es)).thai, 'Gracias jajaja 😊'); // 웃음은 그 언어 웃음으로
+  // 물음표가 다시 끝에 와서 물음 입력에 서술 값이 나가지 않는다
+  assert.equal((await k2l('밥 먹었어? 😊', es)).thai, 'MT(밥 먹었어?) 😊');
+  assert.equal((await k2l('뭐 해? ㅎㅎ', es)).thai, '¿Qué haces? jajaja');
+  // 용어집에 없으면 꾸밈을 뗀 말만 구글에
+  assert.equal((await k2l('오늘 너무 힘들었어 ㅠㅠ', es)).thai, 'MT(오늘 너무 힘들었어) 😢');
+  // 꾸밈뿐인 말·쇼핑 검색어는 예전처럼
+  assert.equal((await k2l('ㅠㅠ', es)).thai, 'MT(😢)');
+  assert.equal((await k2l('가방 👍', es, { shop: true })).thai, 'MT(가방 👍)');
+});
+
 test('반말: Hey buddy, 를 붙여 옮기고 쉼표 없는 부름말도 뗀다(기본 설정 — 우르두어)', async () => {
   const g = google((q, sl, tl) => (tl === 'en' ? 'Did you eat?' : q === 'Hey buddy, did you eat?' ? 'ارے یار کیا تم نے کھانا کھایا؟' : 'کیا آپ نے کھانا کھایا؟'));
   const s = load({ config: JSON.stringify(baseConfig), http: g.http });

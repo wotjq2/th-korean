@@ -34,6 +34,22 @@ test('중국어 표는 간체·번체·광둥어가 함께 쓰고, 다른 언어
   assert.equal(sub('', 'zh'), '');
 });
 
+test('자막 덩이는 문장마다 옮겨 잇는다 — 구글이 물음표 뒤 문장을 빼먹지 않게(1.37.5)', async () => {
+  const s = load();
+  const pieces = s.peek('subPieces');
+  same(pieces('え?持ったな。'), ['え?', '持ったな。']);
+  same(pieces('関係あるかい?昔のことだろうが責任取るや。'), ['関係あるかい?', '昔のことだろうが責任取るや。']);
+  same(pieces('「本当?」って言った。'), ['「本当?」って言った。']); // 닫는 괄호 앞에서는 안 나눈다
+  same(pieces('え?!本当?'), ['え?!', '本当?']);
+  same(pieces('Mr. Kim is here. Really? Yes!'), ['Mr. Kim is here. Really?', 'Yes!']); // 마침표로는 안 나눈다
+  same(pieces('元気です'), ['元気です']);
+  const batch = s.peek('dubTranslateBatch');
+  const sents = [{ src: 'え?持ったな。' }, { src: '元気です。' }];
+  await batch({ lang: 'ja', from: 'ja' }, sents);
+  assert.equal(sents[0].ko, 'え??API 持ったな。?API'); // 두 문장을 따로 물어 이었다
+  assert.equal(sents[1].ko, '元気です。?API');
+});
+
 test('config 의 subPrep 은 뒤에 붙고, 틀린 정규식은 버린다', () => {
   const sub = load({ config: { subPrep: { zh: [['(', 'x'], ['好棒棒', '真厉害']] } } }).peek('subPrep');
   assert.equal(sub('好棒棒', 'zh-CN'), '真厉害');

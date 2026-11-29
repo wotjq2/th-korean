@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.37.4
+// @version      1.37.5
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -7665,6 +7665,16 @@
     return (dubReverse && key && dubReverse.get(key)) || '';
   }
 
+  // 여러 문장이 든 자막 덩이는 문장마다 옮겨 잇는다. 구글이 물음표 뒤 문장을 통째로 빼먹을 때가 있다 — 일본어 자동 자막
+  // (유튜브 sjPFFTHY2Jo, 2026-11-29) 여러 문장 덩이 707개 중 6개: 'え?持ったな。' → '그래?', '関係あるかい?昔のことだろうが
+  // …責任取るや。' → '관계 있을까?'. 마침표(.)로는 나누지 않는다(Mr. · 3.5). 부호 뒤에 닫는 괄호가 오면 인용(「本当?」って)이라 나누지 않는다.
+  const SUB_SENTENCE_SPLIT = /(?<=[。！？!?])\s*(?=[^\s。！？!?」』）)"'”’])/u;
+  function subPieces(text) {
+    const t = String(text || '');
+    const parts = t.split(SUB_SENTENCE_SPLIT).map((p) => p.trim()).filter(Boolean);
+    return parts.length > 1 ? parts : [t];
+  }
+
   async function dubTranslateBatch(d, batch) {
     await glossaryStoreLoad(); // 태국어 자막은 용어집을 거꾸로도 본다(dubFromGlossary)
     const ask = [];
@@ -7692,14 +7702,18 @@
       ask.push(s);
     }
     if (!ask.length) return;
+    const pieces = ask.map((s) => subPieces(s.prep || s.src));
     let got = [];
     try {
-      got = await translateToKorean(ask.map((s) => s.prep || s.src), d.from || 'auto');
+      got = await translateToKorean(pieces.flat(), d.from || 'auto');
     } catch (e) {
       warnNote(`[${APP_NAME}] 더빙 번역 실패:`, e.message);
     }
+    const sep = /^(ja|zh|yue)/.test(MY) ? '' : ' ';
+    let k = 0;
     ask.forEach((s, i) => {
-      let ko = got[i];
+      const parts = pieces[i].map(() => got[k++]);
+      let ko = parts.every(Boolean) ? parts.join(sep) : null;
       if (ko && d.lang === 'th' && MY2 !== 'th') ko = THAI.test(ko) ? null : MY_KO ? chatFixKorean(ko, s.prep) : ko;
       s.ko = ko || null;
     });

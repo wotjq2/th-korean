@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.37.5
+// @version      1.37.6
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -636,7 +636,8 @@
   // 구글·크롬 내장 번역기에 한국어를 넘기기 직전에 초성체·줄임말·흔한 맞춤법 실수·큰 숫자를 표준 한국어로 바꾼다.
   // 2026-11-22 구글에 넣어 본 것: 'ㄱㄱ 지금 출발' → 영어 'ㄱㄱ Leave now', 'ㅇㅋ 알겠어' → 일본어 'ㅇ'(뜻이 사라짐),
   // '낼 몇시에 만나?' → 일본어에서 '내일' 이 빠짐. 다듬어 넘기니 모두 바르게 나왔다 — 한 번 고치면 모든 언어가 함께 좋아진다.
-  // 용어집 찾기에는 쓰지 않는다(용어집 키는 사용자가 친 그대로 — 'ㅋㅋ' 같은 대화 라운드 키가 그대로 걸린다).
+  // 용어집은 친 그대로 먼저 찾는다('ㅋㅋ' 같은 대화 라운드 키가 그대로 걸린다). 1.37.6부터 언어별 용어집은 친 그대로 없으면
+  // 다듬은 꼴로 한 번 더 찾는다(glossaryLookupKeys — '내가 할께' 가 '내가 할게' 키에).
   // 칸: [찾을 말(정규식), 바꿀 말, 자리]. 자리: word = 낱말 하나 전체(앞뒤가 글자·숫자가 아님, 기본 — '넘어지다'·'넘버원' 은 그대로),
   // start = 낱말 첫머리('이쁘다' 의 이쁘), jamo = 낱자 묶음(앞뒤가 다른 낱자만 아니면 — '웃겨ㅋㅋ' 처럼 붙여 써도), any = 정규식 그대로.
   // config.json 의 koPrep 칸이 뒤에 붙는다 — 대화 라운드마다 심사 없이 늘린다. 뜻은 대화 라운드 r01(초성체)을 따랐다.
@@ -673,7 +674,88 @@
         : mode === 'jamo' ? `(?<![ㄱ-ㅎㅏ-ㅣ])(?:${src})(?![ㄱ-ㅎㅏ-ㅣ])`
           : mode === 'start' ? `${left}(?:${src})`
             : `${left}(?:${src})${right}`;
-    return [new RegExp(re, 'gu'), to];
+    return [new RegExp(re, 'gu'), to, rxFirstChars(src)];
+  }
+
+  // 정규식이 맞을 때 맨 앞 글자가 될 수 있는 글자 모음(1.37.6) — 알 수 없으면 null(늘 돌린다). koPrep·subPrep 규칙을 5,000개까지
+  // 늘려도, 줄에 그 글자가 하나도 없는 규칙은 건너뛴다(2026-11-28 잰 것: 552개를 다 돌리면 한 줄에 ≈ 115 µs).
+  // 앞의 둘러보기((?<=…)·(?<!…)·(?=…)·(?!…))는 글자를 먹지 않아 건너뛰고, 묶음((…)·(?:…))은 안을 본다. 글자 모둠([…])·
+  // 역슬래시·점·생략될 수 있는 첫 글자(a?·a*·a{0,…})는 모른다(null).
+  function rxGroupEnd(s, i) {
+    let depth = 0;
+    let cls = false;
+    for (let j = i; j < s.length; j++) {
+      const c = s[j];
+      if (c === '\\') j++;
+      else if (cls) cls = c !== ']';
+      else if (c === '[') cls = true;
+      else if (c === '(') depth++;
+      else if (c === ')' && --depth === 0) return j;
+    }
+    return -1;
+  }
+  function rxFirstChars(src) {
+    const s = String(src || '');
+    const alts = [];
+    let depth = 0;
+    let cls = false;
+    let from = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '\\') i++;
+      else if (cls) cls = c !== ']';
+      else if (c === '[') cls = true;
+      else if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (c === '|' && depth === 0) {
+        alts.push(s.slice(from, i));
+        from = i + 1;
+      }
+    }
+    alts.push(s.slice(from));
+    const out = new Set();
+    const optional = (rest) => /^(?:[?*]|\{0[,}])/.test(rest);
+    for (let a of alts) {
+      while (/^\(\?<?[=!]/.test(a)) {
+        const end = rxGroupEnd(a, 0);
+        if (end < 0) return null;
+        a = a.slice(end + 1);
+      }
+      if (!a) return null;
+      if (a[0] === '(') {
+        const end = rxGroupEnd(a, 0);
+        if (end < 0 || optional(a.slice(end + 1))) return null;
+        const open = a.startsWith('(?:') ? 3 : a.startsWith('(?') ? -1 : 1;
+        if (open < 0) return null; // 이름 붙은 묶음 등
+        const inner = rxFirstChars(a.slice(open, end));
+        if (!inner) return null;
+        for (const ch of inner) out.add(ch);
+        continue;
+      }
+      if (/^[\\[.^$|)*+?{}]/.test(a)) return null;
+      const ch = String.fromCodePoint(a.codePointAt(0));
+      if (optional(a.slice(ch.length))) return null;
+      out.add(ch);
+    }
+    return out.size ? out : null;
+  }
+  // 규칙 [정규식, 바꿀 말, 첫 글자 모음] 을 차례로 — 첫 글자가 줄에 없는 규칙은 건너뛴다. 바꾼 말의 글자는 뒤 규칙을 위해 더한다.
+  function rxApplyRules(text, rules) {
+    let s = text;
+    const has = new Set(s);
+    for (const [re, to, first] of rules) {
+      if (first) {
+        let hit = false;
+        for (const ch of first) if (has.has(ch)) { hit = true; break; }
+        if (!hit) continue;
+      }
+      const n = s.replace(re, to);
+      if (n !== s) {
+        s = n;
+        for (const ch of to) has.add(ch);
+      }
+    }
+    return s;
   }
 
   const rcNum = (v, d, min, max) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : d);
@@ -882,14 +964,18 @@
   }
 
   // 자막 바꿀 말: 기본 표 + config.json subPrep { 'zh': [['찾을 말', '바꿀 말'], …] }(뒤에 붙는다). 틀린 정규식·너무 긴 것은 버린다.
+  // 한도(1.37.6에 올림): 언어마다 3,000개, 칸마다 300자(예전 300개·120자 — config 로 늘리다 막혔다).
+  const SUB_PREP_MAX = 3000;
+  const KO_PREP_MAX = 5000;
+  const PREP_FIELD_MAX = 300;
   function rcSubPrep(extra) {
     const out = {};
     const add = (lang, list) => {
       if (!/^[a-z]{2,3}$/.test(lang) || !Array.isArray(list)) return;
-      for (const e of list.slice(0, 300)) {
-        if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !e[0] || e[0].length > 120 || e[1].length > 120) continue;
+      for (const e of list.slice(0, SUB_PREP_MAX)) {
+        if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !e[0] || e[0].length > PREP_FIELD_MAX || e[1].length > PREP_FIELD_MAX) continue;
         try {
-          (out[lang] = out[lang] || []).push([new RegExp(e[0], 'gu'), e[1]]);
+          (out[lang] = out[lang] || []).push([new RegExp(e[0], 'gu'), e[1], rxFirstChars(e[0])]);
         } catch {
           /* 이 브라우저가 모르는 정규식 — 버린다 */
         }
@@ -906,8 +992,8 @@
     // 길이 제한은 config.json 에서 온 칸에만(기본 표의 '께' 규칙은 받침 ㄹ 글자 399개를 품어 길다).
     const add = (list, max) => {
       if (!Array.isArray(list)) return;
-      for (const e of list.slice(0, 500)) {
-        if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !e[0] || e[0].length > max || e[1].length > 120) continue;
+      for (const e of list.slice(0, KO_PREP_MAX)) {
+        if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !e[0] || e[0].length > max || e[1].length > PREP_FIELD_MAX) continue;
         const mode = e[2] === undefined ? 'word' : e[2];
         if (!['word', 'start', 'jamo', 'any'].includes(mode)) continue;
         try {
@@ -918,7 +1004,7 @@
       }
     };
     add(KO_PREP_DEFAULT, 1000);
-    add(extra, 120);
+    add(extra, PREP_FIELD_MAX);
     return out;
   }
 
@@ -927,8 +1013,7 @@
   function koPrep(text) {
     const s0 = String(text == null ? '' : text);
     if (!/[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(s0)) return s0;
-    let s = koBigNumbers(s0);
-    for (const [re, to] of RC.koPrep) s = s.replace(re, to);
+    const s = rxApplyRules(koBigNumbers(s0), RC.koPrep);
     if (s === s0) return s0;
     return s.replace(/[ \t]{2,}/g, ' ').replace(/^[ \t]+|[ \t]+$/gm, '');
   }
@@ -939,9 +1024,7 @@
     const base = String(lang || '').split('-')[0].toLowerCase();
     const rules = RC.subPrep[base === 'yue' ? 'zh' : base];
     if (!rules || !text) return text;
-    let t = String(text);
-    for (const [re, to] of rules) t = t.replace(re, to);
-    return t;
+    return rxApplyRules(String(text), rules);
   }
 
   let rcStore = GM_getValue(RC_STORE, null);
@@ -6897,22 +6980,47 @@
       const p = parseGlossary(store.text);
       for (const [k, v] of Object.entries(p.map)) m.set(squash(k), v);
       m.curated = p.curated; // 직접 고른 말의 키(쇼핑 검색어는 이것만 — langGlossaryLookup opt.curatedOnly)
+      // 쉼표 든 키(Tatoeba '괜찮아, 걱정하지 마')의 쉼표 뺀 꼴 — 쉼표 없이 친 말도 맞게(1.37.6). 개수(m.size)에는 안 든다.
+      m.loose = new Map();
+      for (const [k, v] of m) {
+        const k2 = noCommaKey(k);
+        if (k2 !== k && k2 && !m.has(k2) && !m.loose.has(k2)) m.loose.set(k2, v);
+      }
       langGlossaryMaps.set(file, m);
     }
     return langGlossaryMaps.get(file);
+  }
+  const noCommaKey = (k) => k.replace(/[,，、]/g, '');
+
+  // 찾아볼 키 차례(1.37.6): 친 그대로 → 쉼표 뺀 꼴 → 한국어 다듬기(koPrep: 할께 → 할게, 됬 → 됐, 넹 → 네, 머해 → 뭐 해)를 거친 꼴.
+  // 2026-11-29 찾음: 다듬기는 구글에만 넘어가서 '할께요'·'됬어' 는 어느 용어집에도 안 맞았고, 쉼표 든 키 105개('응, 알겠어')는
+  // 쉼표 없이 친 말과, 쉼표 없는 키는 '응, 알겠어' 처럼 친 말과 안 맞았다.
+  function glossaryLookupKeys(value) {
+    const cut = (s) => s.replace(/[\s.!?~,？！]+$/, '');
+    const base = cut(value);
+    const k1 = squash(base);
+    const keys = [k1, noCommaKey(k1)];
+    const p = cut(koPrep(base));
+    if (p && p !== base) keys.push(squash(p), noCommaKey(squash(p)));
+    return [...new Set(keys)].filter(Boolean);
   }
 
   // 입력 전체가 용어집 키와 맞을 때만(KO_EN_ZH_TSV 와 같은 규칙: 끝 문장부호는 떼고, 물음이면 값도 물음이어야).
   // 아랍어·우르두어 물음표는 '؟' 라서 함께 본다(없으면 '얼마예요?' 가 아랍어 용어집을 못 썼다).
   // opt.curatedOnly: 직접 고른 말만(사전 칸은 건너뛴다) — 다른 나라 쇼핑몰 검색어(translateShopQuery).
+  // 키는 glossaryLookupKeys 차례로 — 먼저 맞은 키가 정한다(물음 값이 안 맞으면 다음 키로 가지 않고 '').
   async function langGlossaryLookup(value, lang, opt = {}) {
     if (!lang.glossary) return '';
     const m = await langGlossaryMap(lang.glossary);
-    const key = squash(value.replace(/[\s.!?~,？！]+$/, ''));
-    if (opt.curatedOnly && !(m && m.curated && m.curated.has(key))) return '';
-    const v = m && m.get(key);
-    if (!v || (/[?？]\s*$/.test(value) && !/[?？؟]\s*$/.test(v))) return '';
-    return v;
+    if (!m) return '';
+    for (const key of glossaryLookupKeys(value)) {
+      if (opt.curatedOnly && !(m.curated && m.curated.has(key))) continue;
+      const v = m.get(key) || (m.loose && m.loose.get(key));
+      if (!v) continue;
+      if (/[?？]\s*$/.test(value) && !/[?？؟]\s*$/.test(v)) return '';
+      return v;
+    }
+    return '';
   }
 
   // 태국어 사전 파일(config.json 태국어 줄의 glossary — 값을 지우면 심사 없이 꺼진다). 사전의 첫 대역어라 딱딱한 말이 섞여
@@ -11074,6 +11182,43 @@
     return '';
   }
 
+  // 한 말 옮기기 ~다고 했어 / ~다고 했잖아(1.37.6): '괜찮다고 했잖아' → บอกแล้วไงว่าไม่เป็นไร, '먹었다고 했어' → บอกว่ากินแล้ว,
+  // '내일 간다고 했잖아요' → บอกแล้วไงว่าพรุ่งนี้ไปครับ. 예전에는 '다고' 를 이음말 ~고 로 읽어 ไม่เป็นไรแล้วแล้ว·กินแล้วแล้ว 처럼
+  // แล้ว 가 겹치거나, '간다고 했잖아' 에 '했잖아' 값(ก็ทำแล้วไง = 이미 했잖아)만 남았다(2026-11-29 대화 라운드 168 에서 봄).
+  // 따옴 마디 끝을 ~어 꼴로 되돌려(간 → 가, 먹는 → 먹어, 먹었 → 먹었어, 학생이라 → 학생이야, 갈 거라 → 갈 거야) 한 줄처럼
+  // 찾는다. ~라고 앞이 움직씨면 시킨 말(가라고 했잖아 = 가라고 했지)이라 맡기고, 묻는 말(~다고 했어?)도 맡긴다.
+  // 이 꼴인데 못 찾으면 '' — 부르는 쪽(chatFromGlossary)이 겹친 แล้ว 를 만들던 뒤의 길로 가지 않고 번역에 맡긴다. 꼴이 아니면 null.
+  // one: chatFromGlossary 의 한 줄 찾기(때 낱말·하다 말·높임말까지) — 따옴 마디를 한 줄처럼 찾는다.
+  function chatSaidThat(bare, idx, asks, one) {
+    const m = bare.match(/^(.*?\S)(다|라)고\s*(?:말\s*)?(?:했|그랬)(잖아|어)(요)?$/);
+    if (!m) return null;
+    if (asks) return '';
+    const body = m[1];
+    const L = body.charCodeAt(body.length - 1) - 0xac00;
+    if (L < 0 || L > 11171) return '';
+    const jong = L % 28;
+    let forms;
+    if (m[2] === '라') {
+      // 학생이라고 → 학생이야, 갈 거라고 → 갈 거야, 아니라고 → 아니야. 그 밖의 ~라고(가라고·먹으라고)는 시킨 말 — 예전 길로.
+      if (/(이|거|아니)$/.test(body)) forms = [body + '야'];
+      else return null;
+    } else {
+      forms =
+        jong === 20 ? [body + '어'] // 먹었·갔·있·하겠
+          : body.endsWith('는') && body.length >= 2 ? koInfinitives(body.slice(0, -1)) // 먹는 → 먹어
+            : jong === 4 ? koInfinitives(body.slice(0, -1) + String.fromCharCode(0xac00 + L - 4)) // 간 → 가, 온 → 와
+              : koInfinitives(body); // 괜찮 → 괜찮아, 바쁘 → 바빠
+    }
+    for (const f of forms) {
+      let v = CHAT_VERB_ONE[f] || (f.replace(/\s/g, '').length >= 2 ? one(f) : '');
+      v = String(v || '').replace(TH_PARTICLE_END, '').replace(/นะ$/, ''); // รักนะ → รัก
+      if (!v || v === 'แล้ว' || TH_QUESTION.test(v) || /^(อย่า|ห้าม|ช่วย(?!ได้)|ขอ(?!ง|โทษ|บคุณ)|เขา(?:บอก)?ว่า|บอก|ก็)/.test(v)) continue;
+      if (/(สิ|เถอะ|หน่อย|ด้วย|กัน|ไง|นี่|ล่ะ|จ้ะ|จ้า)$/.test(v)) continue;
+      return (m[3] === '잖아' ? 'บอกแล้วไงว่า' : 'บอกว่า') + v;
+    }
+    return '';
+  }
+
   // 끝말로 붙인 느낌: '덥지?' → ร้อนใช่ไหม, '멋있네' → หล่อนะ, '힘들겠다' → คงเหนื่อยแน่ๆ.
   // 끝을 ~어 꼴로 바꿔 용어집 평서 값을 찾는다. ~네·~겠다 는 물음표가 없을 때만.
   function chatEnding(bare, idx, asks) {
@@ -11269,6 +11414,11 @@
       const pre = bare.replace(/어요?$/, '').slice(-1).charCodeAt(0) - 0xac00;
       const past = /어요?$/.test(bare) && pre >= 0 && pre % 28 === 20; // ㅆ 받침 + 어
       if (!th && askable) th = thaiAsk(chatWhole(bare, idx), past);
+      if (!th) {
+        const said = chatSaidThat(bare, idx, asks, one);
+        if (said === '') return ''; // '~다고 했어' 꼴인데 못 찾음 — แล้ว 가 겹치던 뒤의 길 대신 번역에
+        if (said) th = said;
+      }
       if (!th) th = chatDuration(bare, asks);
       if (!th) th = chatMoney(bare, asks);
       if (!th) {

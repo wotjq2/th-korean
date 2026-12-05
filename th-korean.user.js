@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.37.6
+// @version      1.37.7
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -2371,6 +2371,8 @@
 
   // 선택 번역용. 페이지 전체는 크롬에 맡기고 헷갈리는 문구만 정확히 본다.
   async function translateSelection(text) {
+    const phrased = await phraseMine(text, 'auto'); // 문장 용어집 먼저(phraseMine 위 설명)
+    if (phrased) return { ko: phrased, via: '용어집' };
     if (!MY_KO) return { ko: await freeTranslateOne(text, 'auto', MY), via: '무료 API' };
     if (aiKey()) {
       try {
@@ -2416,13 +2418,23 @@
     const result = new Array(texts.length);
     const pending = [];
     const pinned = MY_KO ? { ...SEED_PAGE_GLOSSARY, ...cfg.pageGlossary } : {};
+    const open = [];
 
     texts.forEach((t, i) => {
       if (pinned[t] !== undefined) {         // 고정 용어가 최우선 (브랜드명 등)
         result[i] = pinned[t];
         return;
       }
-      const hit = cacheGet(t, MY);
+      open.push(i);
+    });
+    // 문장 용어집(사람이 고른 말)이 그다음 — 구글 저장본보다 먼저라 용어집이 고쳐지면 바로 따라간다(phraseMine 위 설명)
+    const phrased = await Promise.all(open.map((i) => phraseMine(texts[i], from)));
+    open.forEach((i, k) => {
+      if (phrased[k]) {
+        result[i] = phrased[k];
+        return;
+      }
+      const hit = cacheGet(texts[i], MY);
       if (hit !== undefined) result[i] = hit;
       else pending.push(i);
     });
@@ -7036,7 +7048,8 @@
 
   // 언어 교차(한국어기초사전): 그 언어 낱말 → 한국어(거꾸로 표 reverse-xx.txt) → 다른 언어(glossary-yy.txt). 표에는 사전 전체에서
   // 한국어 한 표기로만 이어지는 낱말만 있어(fire 처럼 뜻이 여럿인 말은 없다) 없으면 지금처럼 구글로 간다. 입력·메시지 전체가 맞을
-  // 때만 쓰고, 페이지 글·자막·화면 번역에는 쓰지 않는다 — 메뉴 낱말과 상표는 앞뒤 없이 옮기면 드문 말이 나온다.
+  // 때만 쓰고, 낱말 표는 페이지 글·자막·화면 번역에는 쓰지 않는다 — 메뉴 낱말과 상표는 앞뒤 없이 옮기면 드문 말이 나온다.
+  // (문장 표 phraseCross 는 1.37.7 부터 모든 번역에 — 아래 phraseMine)
   const CROSS_MAX_LEN = 40;
   async function crossLookupNow(text, from, to) {
     const src = TYPE_LANGS.find((l) => l.id === from);
@@ -7159,6 +7172,52 @@
       crossLookupNow(String(text || '').trim(), base(from), base(to)).catch(() => ''),
       new Promise((resolve) => setTimeout(() => resolve(''), 1500)),
     ]);
+  }
+
+  // 문장 용어집을 모든 번역에(1.37.7): 받은 메시지에만 쓰던 문장 교차(phraseCross)를 자막·사진 글자·화면 자막·페이지·
+  // 끌어 옮기기·번역 도우미까지. 줄 전체(아니면 그 줄의 문장 하나하나 모두)가 그 언어 '직접 고른 말' 값과 같을 때만 구글
+  // 대신 — 사람이 고른 말이라 구글보다 자연스럽다(No! → 아니!, Do you have a boyfriend? → 남친 있어?). 낱말 표(wordCross)는
+  // 여기 쓰지 않는다(메뉴 낱말·상표). 한국어로 옮길 때 말끝이 없는 키(만약·당장·어서 — 쪼개진 자막 조각 If·Now·Come on)는
+  // 버린다. 잰 값(2026-12-06, 유튜브 YEyz8tYyKtc 사람 자막 17개 언어 52,812줄): 1.7% 가 통째로 맞았다.
+  // 출발 언어: 알려 준 언어(자막·사진 글자 언어) → 글자(한자·키릴·데바나가리…). 로마자인데 언어를 모르면 쓰지 않는다
+  // (pan 이 영어인지 스페인어인지 모른다). 태국어는 제 길(chatThaiWhole·dubFromGlossary)이 따로 있어 뺀다.
+  const PHRASE_LANG_ALIAS = { 'zh-hant': 'zh-TW', 'zh-tw': 'zh-TW', 'zh-hk': 'zh-TW', 'zh-hans': 'zh', 'zh-cn': 'zh', iw: 'he', fil: 'tl', in: 'id' };
+  const PHRASE_KO_END = /(요|다|어|아|야|지|니|냐|까|죠|네|래|자|라|해|줘|봐|워|와|돼|대|군|구나|거든|잖아|게|걸|데|고|나|가|세요)$/;
+  function phraseLangOf(text, from) {
+    const f = String(from || '').toLowerCase();
+    const raw = f && f !== 'auto' ? f : String(chatScriptLang(text) || '').toLowerCase(); // 한자는 zh-CN·zh-TW 로 온다
+    const id = PHRASE_LANG_ALIAS[raw] || raw.split('-')[0];
+    return (id && TYPE_LANGS.find((l) => l.id === id)) || null;
+  }
+  async function phraseOne(text, src, to) {
+    let out = await phraseCross(text, src, to);
+    if (!out) return '';
+    if (to === 'ko' && !PHRASE_KO_END.test(out.replace(/[?？!！.]+$/, ''))) return '';
+    // 원문 끝의 느낌표·말줄임은 살린다(물음표는 phraseCross 가 붙인다)
+    const tail = /(?:[!！]+|…+|\.{3})\s*$/.exec(text);
+    if (tail && !/[!！…]$/.test(out)) out += tail[0].trim();
+    return out;
+  }
+  async function phraseMineNow(text, from) {
+    const t = String(text || '').trim();
+    const to = MY_KO ? 'ko' : MY2;
+    const src = t && [...t].length <= PHRASE_MAX_LEN ? phraseLangOf(t, from) : null;
+    if (!src || !src.glossary || src.id === 'th' || src.id === to) return '';
+    const whole = await phraseOne(t, src, to);
+    if (whole) return whole;
+    const parts = t.split(/(?<=[.!?。！？؟])\s*/u).map((p) => p.trim()).filter((p) => /\p{L}/u.test(p));
+    if (parts.length < 2 || parts.length > 4) return '';
+    const outs = [];
+    for (const p of parts) {
+      const o = await phraseOne(p, src, to);
+      if (!o) return '';
+      outs.push(o);
+    }
+    return outs.join(/^(ja|zh|yue)/.test(MY) ? '' : ' ');
+  }
+  // 표를 처음 받느라 늦으면 기다리지 않고 구글로(받기는 뒤에서 끝나 다음 줄부터 맞는다)
+  function phraseMine(text, from, wait = 600) {
+    return Promise.race([phraseMineNow(text, from).catch(() => ''), new Promise((resolve) => setTimeout(() => resolve(''), wait))]);
   }
 
   // 고른 언어로. 태국어는 용어집(+문장 번역), 다른 언어는 그 언어의 용어집(있으면) → 영어·중국어 샘플 용어집 →
@@ -9762,6 +9821,8 @@
   // gtx 는 0.4~0.6초, translateToKorean 이 먼저 쓰는 dict-chrome-ex(여러 줄 묶음용)는 0.9~1.5초였다(2026-11-20 잰 값).
   // 드라마 자막은 1~2초면 바뀌어, 그 1초 때문에 번역이 줄이 사라진 뒤에 와서 아예 못 보이는 일이 많았다.
   async function hsTranslate(text, from, lang = from) {
+    const phrased = await phraseMine(text, lang, 300); // 문장 용어집 먼저 — 한 줄이라 오래 기다리지 않는다
+    if (phrased) return phrased;
     text = subPrep(text, lang); // 속어·욕·상표·글자 인식 실수를 구글이 아는 말로(아래 SUB_PREP)
     if (MY_KO && usesAI(cfg.pageEngine) && aiKey()) return (await translateToKorean([text], from))[0] || '';
     const hit = cacheGet(text, MY);

@@ -325,7 +325,8 @@ async function captionKorean(src) {
   const s = T.chatPrepThai(src, true, '');
   const whole = T.chatThaiWhole(s);
   if (whole) return { out: whole, via: '표' };
-  const [ko] = await T.translateToKorean([s]);
+  // 태국어가 아니면 구글 한국어의 번역투·합니다체를 다듬는다(koPost — 태국어는 chatFixKorean 이)
+  const [ko] = await T.translateToKorean([s], 'auto', { talk: !T.THAI.test(s) });
   if (!ko) throw new Error('번역 결과가 비어 있습니다');
   return { out: T.chatFixKorean(ko, s), via: '번역' };
 }
@@ -335,7 +336,7 @@ async function toMine(src) {
   const lines = src.split(/\n+/).map((l) => l.trim()).filter(Boolean);
   const dict = await crossOneLine(lines, T.chatScriptLang && lines.length === 1 ? T.chatScriptLang(lines[0]) : '');
   if (dict) return dict;
-  const got = await T.translateToKorean(lines);
+  const got = await T.translateToKorean(lines, 'auto', { talk: true }); // 받은 말 — 내 언어가 한국어면 koPost 로 다듬는다
   if (!got.every(Boolean)) throw new Error('번역 결과가 비어 있습니다');
   return { out: got.join('\n'), via: '번역' };
 }

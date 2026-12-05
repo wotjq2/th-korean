@@ -67,6 +67,12 @@ test('config.json: 한국어 다듬기(koPrep) 칸이 다 살아 있다', () => 
   assert.equal(RC.koPrep.length - base, want, `koPrep: ${want - (RC.koPrep.length - base)}개가 틀린 정규식·모르는 자리라 버려짐`);
 });
 
+test('config.json: 구글 한국어 다듬기(koPost) 칸이 다 살아 있다', () => {
+  const base = load().peek('RC').koPost.length;
+  const want = (cfg.koPost || []).length;
+  assert.equal(RC.koPost.length - base, want, `koPost: ${want - (RC.koPost.length - base)}개가 틀린 정규식·모르는 자리라 버려짐`);
+});
+
 test('rcBuild: 깨진 JSON 이면 기본값으로 돈다', () => {
   const d = load({ config: '{ 깨진 json' }).peek('RC');
   assert.ok(d.languages.length > 0);

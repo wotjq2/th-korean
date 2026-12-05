@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.37.7
+// @version      1.37.8
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -665,6 +665,45 @@
     [`(?<=[${KO_RIEUL}])께(?=요|[\\s.,!?~]|$)`, '게', 'any'], ['됬', '됐', 'any'], ['되요(?=[\\s.,!?~]|$)', '돼요', 'any'],
     ['되서(?![가-힣])', '돼서', 'any'],
   ];
+  // 구글이 옮긴 한국어 다듬기(koPost, 1.37.8) — 영상 자막·화면 자막·메신저·번역 도우미(LINE·실시간 자막)처럼 사람이 하는 말에만
+  // (페이지·사진 글자·끌어 옮기기는 그대로). 구글은 대사를 합니다체(… 했습니다)와 번역투(그것은·당신은·나는 …)로 옮겨 사람이 쓴
+  // 자막보다 딱딱하다. 공식 한국어 자막(유튜브 YEyz8tYyKtc — 중국어·영어·스페인어·베트남어·일본어 6,195장면을 구글로 옮긴 것)과
+  // 견줘 더 닮아진 규칙만 남겼다(.dev-tools/ytsubs/kopost-eval.js, 2026-12-06: 모두 함께 바뀐 3,410장면 중 나아짐 2,794·나빠짐 415).
+  // 해요체까지만 — 반말(해요 → 해, 당신 → 너)은 더 닮지만 높여야 할 말(손님·어른에게 하는 말)까지 낮춘다. 그녀 → 그 여자·것 같 → 거 같·
+  // 우리는 → 우린·너는 → 넌·감사드립니다 → 감사드려요 는 덜 닮아 뺐다. 처음 뵙겠습니다·잘 먹겠습니다 같은 굳은 인사는 그대로 둔다.
+  // 칸은 koPrep 과 같다: [찾을 말(정규식), 바꿀 말, 자리(기본 word)]. config.json 의 koPost 칸이 뒤에 붙는다.
+  const koSyllables = (keep) => {
+    let s = '';
+    for (let i = 0; i < 11172; i++) if (keep(i % 28)) s += String.fromCharCode(0xac00 + i);
+    return s;
+  };
+  const KO_NO_FINAL = koSyllables((j) => j === 0); // 받침 없는 글자(가·나·해…)
+  const KO_SS_FINAL = koSyllables((j) => j === 20); // 받침 ㅆ(했·있·겠·갔·됐…)
+  const KO_END = '(?=[\\s.,!?？…~"”\')]|$)'; // 말끝 뒤
+  const KO_BIEUP = '춥:추워 덥:더워 쉽:쉬워 어렵:어려워 무섭:무서워 귀엽:귀여워 가볍:가벼워 무겁:무거워 아름답:아름다워 반갑:반가워 고맙:고마워 즐겁:즐거워 부럽:부러워 더럽:더러워 시끄럽:시끄러워 맵:매워 뜨겁:뜨거워 차갑:차가워 외롭:외로워 괴롭:괴로워 두렵:두려워 아깝:아까워 가깝:가까워 어둡:어두워 싱겁:싱거워 간지럽:간지러워 부끄럽:부끄러워 자랑스럽:자랑스러워 놀랍:놀라워 새롭:새로워 지겹:지겨워'; // ㅂ 불규칙 줄기:해요 꼴
+  const KO_POST_DEFAULT = [
+    // 번역투 줄이기
+    ['(그|이|저)것은', '$1건'], ['(그|이|저)것이', '$1게'], ['(그|이|저)것을', '$1걸'],
+    ['무엇을', '뭘'], ['무엇이야', '뭐야'], ['무엇이에요', '뭐예요'], ['무엇입니(?:다|까)', '뭐예요'], ['무엇인가요', '뭔가요'],
+    ['무엇인지', '뭔지', 'start'], ['무엇(?=[?？.!,]|\\s|$)', '뭐', 'start'],
+    ['(?<=[가-힣]) 것이(?![가-힣])', ' 게', 'any'], ['(?<=[가-힣]) 것을(?![가-힣])', ' 걸', 'any'], ['(?<=[가-힣]) 것은(?![가-힣])', ' 건', 'any'],
+    [`(?<=[가-힣]) 것입니(?:다|까)${KO_END}`, ' 거예요', 'any'],
+    ['(^|[.!?…]\\s*)나는 ', '$1난 ', 'any'], ['(^|[.!?…]\\s*)당신은 ', '$1', 'any'],
+    // 합니다체 → 해요체
+    [`(?<!처음 뵙겠|잘 먹겠|다녀오겠|실례하겠)(?<=[${KO_SS_FINAL}])습니(?:다|까)${KO_END}`, '어요', 'any'],
+    [`없습니(?:다|까)${KO_END}`, '없어요', 'any'],
+    [`(좋|많|괜찮|않|같|받|찾|맞|잡|앉|높|작|놓|닫|남|낮|얇|짧|밝|옳)습니(?:다|까)${KO_END}`, '$1아요', 'any'],
+    [`(싶|먹|믿|웃|읽|넓|적|늦|젊|씻|입|찍|죽|깊|싫|넘|섞)습니(?:다|까)${KO_END}`, '$1어요', 'any'],
+    ...KO_BIEUP.split(' ').map((w) => w.split(':')).map(([stem, yo]) => [`${stem}습니(?:다|까)${KO_END}`, `${yo}요`, 'any']),
+    [`(?<![가-힣])압니(?:다|까)${KO_END}`, '알아요', 'any'], [`모릅니(?:다|까)${KO_END}`, '몰라요', 'any'],
+    [`만듭니(?:다|까)${KO_END}`, '만들어요', 'any'], [`아닙니(?:다|까)${KO_END}`, '아니에요', 'any'],
+    [`(?<=[가-힣])(?<![${KO_NO_FINAL}])입니(?:다|까)${KO_END}`, '이에요', 'any'],
+    [`(?<=[${KO_NO_FINAL}])입니(?:다|까)${KO_END}`, '예요', 'any'],
+    [`합니(?:다|까)${KO_END}`, '해요', 'any'], [`됩니(?:다|까)${KO_END}`, '돼요', 'any'],
+    [`(?<=[가-힣\\s])겁니(?:다|까)${KO_END}`, '거예요', 'any'], [`갑니(?:다|까)${KO_END}`, '가요', 'any'],
+    [`옵니(?:다|까)${KO_END}`, '와요', 'any'], [`봅니(?:다|까)${KO_END}`, '봐요', 'any'], [`줍니(?:다|까)${KO_END}`, '줘요', 'any'],
+    [`십니(?:다|까)${KO_END}`, '세요', 'any'], [`십시오${KO_END}`, '세요', 'any'], [`합시다${KO_END}`, '해요', 'any'],
+  ];
   const KO_LETTER = '가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9';
   function koPrepRule(src, to, mode) {
     const left = `(?<![${KO_LETTER}])`;
@@ -901,6 +940,7 @@
       shops: rcShops(j.shops),
       subPrep: rcSubPrep(j.subPrep),
       koPrep: rcKoPrep(j.koPrep),
+      koPost: rcKoPost(j.koPost),
       report: rcReport(j.report),
       speech: rcSpeech(j.speech),
     };
@@ -987,7 +1027,7 @@
   }
 
   // 한국어 다듬기 표: 기본 표 + config.json koPrep [['찾을 말', '바꿀 말', 자리?], …](뒤에 붙는다). 틀린 정규식·너무 긴 것·모르는 자리는 버린다.
-  function rcKoPrep(extra) {
+  function rcKoPrep(extra, base = KO_PREP_DEFAULT) {
     const out = [];
     // 길이 제한은 config.json 에서 온 칸에만(기본 표의 '께' 규칙은 받침 ㄹ 글자 399개를 품어 길다).
     const add = (list, max) => {
@@ -1003,10 +1043,12 @@
         }
       }
     };
-    add(KO_PREP_DEFAULT, 1000);
+    add(base, 1000);
     add(extra, PREP_FIELD_MAX);
     return out;
   }
+  // 구글 한국어 다듬기 표(koPost): 기본 표(KO_POST_DEFAULT) + config.json koPost — 칸·한도는 koPrep 과 같다.
+  const rcKoPost = (extra) => rcKoPrep(extra, KO_POST_DEFAULT);
 
   // 번역에 넘길 한국어를 다듬는다(구글·내장 번역기 직전에만 — freeGtx·freeAlt·freeAltMany·builtinTranslate). 줄 수는 그대로 둔다
   // (여러 줄을 이어 보낸 뒤 줄로 다시 나눈다). 한글이 없으면 그대로.
@@ -1016,6 +1058,13 @@
     const s = rxApplyRules(koBigNumbers(s0), RC.koPrep);
     if (s === s0) return s0;
     return s.replace(/[ \t]{2,}/g, ' ').replace(/^[ \t]+|[ \t]+$/gm, '');
+  }
+  // 구글·내장 번역기가 내 언어(한국어)로 옮긴 대화 한 줄을 다듬는다(KO_POST_DEFAULT 위 설명). 내 언어가 한국어일 때만.
+  // 용어집·고정 용어 값(사람이 고른 말)과 저장해 두는 번역(cache)에는 쓰지 않는다 — 보여 주기 직전에만.
+  function koPost(text) {
+    if (!MY_KO || typeof text !== 'string' || !/[가-힣]/.test(text)) return text;
+    const s = rxApplyRules(text, RC.koPost);
+    return s === text ? text : s.replace(/[ \t]{2,}/g, ' ').replace(/^[ \t]+|[ \t]+$/gm, '');
   }
   const koSource = (from, text) => from === 'ko' || (from === 'auto' && HANGUL.test(String(text || '')));
 
@@ -2414,7 +2463,9 @@
 
   // 이름은 예전 그대로지만 '내 언어'(MY)로 옮긴다. 한국어가 아니면 고정 용어(태국어→한국어)·AI(한국어 지시문)는 건너뛴다.
   // from: 원문 언어를 알면(화면 자막의 로마자 언어 등) — 기본은 구글이 알아본다.
-  async function translateToKorean(texts, from = 'auto') {
+  // opt.talk: 사람이 하는 말(영상 자막·메신저·번역 도우미) — 번역기가 옮긴 값만 koPost 로 다듬는다(저장본은 다듬지 않은 그대로).
+  async function translateToKorean(texts, from = 'auto', opt = {}) {
+    const post = opt && opt.talk ? koPost : (s) => s;
     const result = new Array(texts.length);
     const pending = [];
     const pinned = MY_KO ? { ...SEED_PAGE_GLOSSARY, ...cfg.pageGlossary } : {};
@@ -2435,7 +2486,7 @@
         return;
       }
       const hit = cacheGet(texts[i], MY);
-      if (hit !== undefined) result[i] = hit;
+      if (hit !== undefined) result[i] = post(hit);
       else pending.push(i);
     });
     if (!pending.length) return result;
@@ -2464,7 +2515,7 @@
       const value = translated[k];
       if (value && value !== texts[originalIndex]) {
         cacheSet(texts[originalIndex], MY, value);
-        result[originalIndex] = value;
+        result[originalIndex] = post(value);
       } else {
         result[originalIndex] = value || null;
       }
@@ -7872,7 +7923,8 @@
     const pieces = ask.map((s) => subPieces(s.prep || s.src));
     let got = [];
     try {
-      got = await translateToKorean(pieces.flat(), d.from || 'auto');
+      // 태국어는 아래 chatFixKorean 이 다듬는다 — koPost 는 다른 언어만
+      got = await translateToKorean(pieces.flat(), d.from || 'auto', { talk: !(MY_KO && d.lang === 'th') });
     } catch (e) {
       warnNote(`[${APP_NAME}] 더빙 번역 실패:`, e.message);
     }
@@ -9824,11 +9876,14 @@
     const phrased = await phraseMine(text, lang, 300); // 문장 용어집 먼저 — 한 줄이라 오래 기다리지 않는다
     if (phrased) return phrased;
     text = subPrep(text, lang); // 속어·욕·상표·글자 인식 실수를 구글이 아는 말로(아래 SUB_PREP)
-    if (MY_KO && usesAI(cfg.pageEngine) && aiKey()) return (await translateToKorean([text], from))[0] || '';
+    if (MY_KO && usesAI(cfg.pageEngine) && aiKey()) return (await translateToKorean([text], from, { talk: true }))[0] || '';
     const hit = cacheGet(text, MY);
-    if (hit) return hit;
+    if (hit) return koPost(hit);
     const out = (await freeRaw(text, from, MY, 5000)).trim();
-    if (out && out !== text) cacheSet(text, MY, out);
+    if (out && out !== text) {
+      cacheSet(text, MY, out);
+      return koPost(out);
+    }
     return out;
   }
 
@@ -12970,8 +13025,15 @@
       const lines = [...new Set(ask.flatMap(split))];
       const dict = lines.length ? await chatDictLines(lines) : new Map();
       const rest = lines.filter((l) => !dict.has(l));
-      const got = rest.length ? await translateToKorean(rest) : [];
-      const byLine = new Map([...dict, ...rest.map((l, i) => [l, got[i]])]);
+      // 태국어 줄은 아래 chatFixKorean 이 다듬고, 다른 언어 줄은 koPost(번역투·합니다체 → 해요체)로
+      const thaiLine = (l) => MY_KO && THAI.test(l);
+      const restTh = rest.filter(thaiLine);
+      const restOther = rest.filter((l) => !thaiLine(l));
+      const [gotTh, gotOther] = await Promise.all([
+        restTh.length ? translateToKorean(restTh) : [],
+        restOther.length ? translateToKorean(restOther, 'auto', { talk: true }) : [],
+      ]);
+      const byLine = new Map([...dict, ...restTh.map((l, i) => [l, gotTh[i]]), ...restOther.map((l, i) => [l, gotOther[i]])]);
       const kos = new Map(
         ask.map((s) => {
           const ko = split(s).map((l) => byLine.get(l));

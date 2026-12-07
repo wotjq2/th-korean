@@ -160,6 +160,34 @@ test('config.json: 중국 영화 자막의 한두 글자 줄·군대 말·관용
   }
 });
 
+test('config.json: 유쿠 무협 드라마 자막의 입말·욕·관용구를 구글이 아는 말로(2026-12-07)', () => {
+  const cfg = require('../config.json');
+  const sub = load({ config: cfg }).peek('subPrep');
+  // 유쿠 Beyond Time's Gaze 1~12화 — 사람 자막(en·ja·th·id) 네 언어 모두와 어긋난 줄, OPUS 사람 한국어로 뜻 확인
+  assert.equal(sub('别来无恙啊', 'zh-CN'), '好久不見啊'); // 오셔서 안전하세요 → 오랜만이에요
+  assert.equal(sub('別來無恙', 'zh-TW'), '好久不見');
+  assert.equal(sub('抄家伙', 'zh-CN'), '快拿武器'); // 복사하는 사람 → 빨리 무기를 챙겨라
+  assert.equal(sub('看招！', 'zh-CN'), '看我的厉害'); // 움직임을 봐 → 내 힘을 봐
+  assert.equal(sub('废物', 'zh-CN'), '没用的家伙'); // 쓰레기 · waste → 쓸모없는 놈
+  assert.equal(sub('一群废物', 'zh-CN'), '一群没用的家伙');
+  assert.equal(sub('小崽子', 'zh-CN'), '臭小子'); // 견습생 · cub
+  assert.equal(sub('鳖孙儿', 'zh-CN'), '王八蛋'); // 거북이 손자
+  assert.equal(sub('先走一步', 'zh-CN'), '我先走了'); // 첫발을 내딛다
+  assert.equal(sub('拿来吧你', 'zh-CN'), '给我拿来'); // 당신을 가져와
+  assert.equal(sub('我给你个痛快啊', 'zh-CN'), '我让你死得痛快一点'); // 즐거움을 선사하겠습니다 → 빨리 죽게 해줄게
+  assert.equal(sub('我和蛮鬼断后', 'zh-CN'), '我和蛮鬼留下来掩护撤退'); // 야만인 유령과 헤어졌다
+  assert.equal(sub('你們先走，我來斷後', 'zh-TW'), '你們先走，我來留下来掩护撤退');
+  assert.equal(sub('结下了梁子', 'zh-CN'), '结下了仇怨'); // 격차를 만들어냈다 → 원한을 품었다
+  assert.equal(sub('少开涮', 'zh-CN'), '少拿我開涮'); // 덜 냄비 → 그만 놀리세요
+  assert.equal(sub('还可以嘛', 'zh-CN'), '还不错嘛'); // 괜찮나요? → 나쁘지 않아요
+  assert.equal(sub('记下了', 'zh-CN'), '我记下来了'); // 메모해 두세요 → 적어 두었다
+  // 그 말이 든 다른 뜻·이미 잘 옮기는 줄은 그대로
+  for (const s of ['你少拿我开涮', '这件事我先走一步再说', '他是个废物', '我已经记下了你的号码', '你还可以嘛再试一次', '今天的火锅开涮了',
+    '经过判断后我们决定出发', '医生诊断后说没事', '經過判斷後再說', '抓了一只鳖。', '网络中断后请重启', '他断后路了', '你这个兔崽子']) {
+    assert.equal(sub(s, /[們這經過]/.test(s) ? 'zh-TW' : 'zh-CN'), s, s);
+  }
+});
+
 // ytSpokenFrom(자막 목록, 영상 정보, 변형 목록) → 말 언어. 내 언어면 YT_MY 를 돌려준다(그러면 번역 자막을 안 띄운다).
 const spoken = (myLang) => load({ myLang }).peek('ytSpokenFrom');
 

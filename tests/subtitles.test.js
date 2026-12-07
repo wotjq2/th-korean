@@ -203,3 +203,77 @@ test('틱톡: 만든 사람이 올린 한국어 자막 > 원래 말 자막(자�
   assert.equal(pick({ caps: [{ ...zhAuto, lang: 'ko', raw: 'kor-KR' }, koHuman] }), null); // 한국어로 말하는 영상
   assert.equal(pick({ caps: [koMt] }).urls[0], 'c'); // 틱톡이 옮긴 것만 있으면 내 언어 것을 그대로(예전 그대로)
 });
+
+// 1.38.1 유쿠(youku.tv·youku.com): 영상마다 언어별 자막(ASS). 사람이 만든 내 언어 자막은 그대로, 유쿠 AI 번역
+// (auto_translation)이나 다른 언어뿐이면 원래 말(중국어)을 우리 길로 옮긴다(사용자 2026-12-07).
+test('유쿠: ASS 자막을 시각·글로 읽는다(꾸밈 {\\…}·줄바꿈 \\N 빼고, 글 안의 쉼표는 그대로)', () => {
+  const parse = load({ host: 'www.youku.tv' }).peek('ykParseAss');
+  const ass = [
+    '[Script Info]', 'ScriptType: v4.00+', '', '[V4+ Styles]', 'Format: Name, Fontname, Fontsize', 'Style: A,Noto,22', '',
+    '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    'Dialogue: 0,0:00:27.86,0:00:33.74,A,,0,0,0,,{\\an8}你好，我是小明\\N很高兴认识你',
+    'Dialogue: 0,0:01:02.50,0:01:04.00,A,,0,0,0,,走',
+    'Dialogue: 0,0:01:05.00,0:01:05.00,A,,0,0,0,,시간 없는 줄',
+    'Comment: 0,0:01:06.00,0:01:07.00,A,,0,0,0,,주석',
+  ].join('\r\n');
+  same(parse(ass), [
+    { start: 27860, end: 33740, text: '你好，我是小明 很高兴认识你' },
+    { start: 62500, end: 64000, text: '走' },
+  ]);
+});
+
+test('유쿠: 사람이 만든 내 언어 자막은 그대로, 유쿠 AI 번역 한국어는 거르고 중국어 원문을 옮긴다', () => {
+  const s = load({ host: 'www.youku.tv', myLang: 'ko' });
+  const pick = s.peek('ykPick');
+  const zh = { code: 'chs', name: '中文', url: 'https://sub.ykimg.com/a.ass', auto: false };
+  const en = { code: 'en', name: '英语', url: 'https://sub.ykimg.com/b.ass', auto: false };
+  const krAi = { code: 'kr', name: '韩语', url: 'https://sub.ykimg.com/c.ass', auto: true };
+  const krHuman = { ...krAi, url: 'https://sub.ykimg.com/d.ass', auto: false };
+  same(pick({ caps: [zh, en, krHuman] }), { cap: krHuman, asIs: true });
+  same(pick({ caps: [zh, en, krAi] }), { cap: zh, asIs: false }); // AI 한국어 < 원문
+  same(pick({ caps: [en, { ...zh, code: 'cht' }] }), { cap: { ...zh, code: 'cht' }, asIs: false });
+  assert.equal(pick({ caps: [] }), null);
+  assert.equal(load({ host: 'www.youku.tv', myLang: 'zh' }).peek('ykPick')({ caps: [zh, en] }), null); // 중국어 사용자 — 띄우지 않는다
+  assert.equal(s.peek('ykLang')('po'), 'pt');
+  assert.equal(s.peek('ykLang')('default'), 'zh-CN');
+});
+
+test('유쿠: 페이지 쪽(yk-main.js)이 재생 정보 JSONP 답에서 자막 목록만 골라 넘기고, 유쿠 콜백은 그대로 부른다', () => {
+  const fs = require('fs');
+  const vm = require('vm');
+  const events = [];
+  const scripts = [];
+  const win = {
+    Node: function () {},
+    XMLHttpRequest: function () {},
+    fetch: () => Promise.resolve({ ok: false }),
+  };
+  win.Node.prototype.appendChild = function (c) { scripts.push(c); return c; };
+  win.Node.prototype.insertBefore = function (c) { scripts.push(c); return c; };
+  win.XMLHttpRequest.prototype.open = function () {};
+  win.XMLHttpRequest.prototype.send = function () {};
+  const doc = { dispatchEvent: (e) => events.push(e), addEventListener: () => {} };
+  class CustomEvent { constructor(type, o) { this.type = type; this.detail = o && o.detail; } }
+  const ctx = vm.createContext({ window: win, document: doc, CustomEvent, JSON });
+  vm.runInContext(fs.readFileSync(require('path').join(__dirname, '..', 'extension', 'src', 'yk-main.js'), 'utf8'), ctx);
+  let gotByPlayer = null;
+  win.mtopjsonp7 = (d) => { gotByPlayer = d; };
+  const head = Object.create(win.Node.prototype);
+  head.appendChild({ tagName: 'SCRIPT', src: 'https://acs.youku.tv/h5/mtop.youku.play.ups.appinfo.get/1.1/?type=jsonp&callback=mtopjsonp7&data=x' });
+  const answer = { ret: ['SUCCESS'], data: { data: { video: { encodeid: 'XNjUxNzA5OTA4MA==', title: 'Ep01' }, subtitle: [
+    { subtitle_lang: 'default', subtitle_info_code: ['chs'], subtitle_info: ['中文'], url: 'http://sub.ykimg.com/a.ass' },
+    { subtitle_lang: 'kr', subtitle_info_code: ['kr'], subtitle_info: ['韩语'], url: 'http://sub.ykimg.com/c.ass', auto_translation: true },
+  ] } } };
+  win.mtopjsonp7(answer);
+  assert.equal(gotByPlayer, answer); // 유쿠 플레이어는 그대로 받는다
+  const ev = events.find((e) => e.type === 'lzk-yk-items');
+  assert.ok(ev, '자막 목록 이벤트');
+  assert.deepEqual(JSON.parse(ev.detail), { 'XNjUxNzA5OTA4MA==': { title: 'Ep01', caps: [
+    { code: 'chs', name: '中文', url: 'https://sub.ykimg.com/a.ass', auto: false },
+    { code: 'kr', name: '韩语', url: 'https://sub.ykimg.com/c.ass', auto: true },
+  ] } });  // 플레이어가 지금 받는 자막 파일 주소도 넘긴다(같은 내 언어 자막을 겹쳐 띄우지 않게)
+  win.fetch('http://sub.ykimg.com/0400/b.ass');
+  new win.XMLHttpRequest().open('GET', 'https://sub.ykimg.com/0400/c.ass?x=1');
+  win.fetch('https://acs.youku.tv/other.json');
+  assert.deepEqual(events.filter((e) => e.type === 'lzk-yk-sub').map((e) => e.detail), ['http://sub.ykimg.com/0400/b.ass', 'https://sub.ykimg.com/0400/c.ass?x=1']);
+});

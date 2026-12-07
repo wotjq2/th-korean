@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.38.0
+// @version      1.38.1
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -21,6 +21,7 @@
 // @connect      lazcdn.com
 // @connect      slatic.net
 // @connect      susercontent.com
+// @connect      ykimg.com
 // @require      https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js#sha256=a8e29918d098b2b06e1012bdaeffb4aec0445c5d5654709023e0bd1f442a80e8
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
@@ -521,6 +522,7 @@
       subFontWide: 19, // 가로 영상 자막 글자 = 영상 높이 / 이 값
       subBottomTall: 0.22, // 세로 영상 자막을 영상 아래에서 띄우는 높이(영상 높이에 대한 비율)
       subBottomWide: 0.12,
+      ykAbove: 0.78, // 유쿠: 유쿠가 자막을 띄우는 동안 우리 자막의 아래 끝(영상 높이에 대한 비율 — 유쿠 자막은 80~86%)
       // 화면에 박힌 자막(중국 드라마 등) 읽기 — 1 켜기, 0 끄기. 영상 아래쪽(hsTop ~ 끝)을 hsEveryMs 마다 보고,
       // 획 토막이 hsMinPeak 줄 넘게 몰린 가운데 줄을 자막으로 본다.
       hsOn: 1,
@@ -907,6 +909,7 @@
     subFontWide: [5, 100],
     subBottomTall: [0, 0.9],
     subBottomWide: [0, 0.9],
+    ykAbove: [0.3, 1],
     hsOn: [0, 1],
     hsEveryMs: [100, 3000],
     hsTop: [0.2, 0.9],
@@ -8064,7 +8067,7 @@
         : !MY_KO && MY_SCRIPT && MY_SCRIPT.test(all) ? MY2 : '';
     }
     const old = new Map(d.sentences.map((s) => [`${s.start}|${s.src}`, s]));
-    d.sentences = (d.tt ? ttSentences(cues) : dubSentences(cues, d.lang)).map((s) => {
+    d.sentences = (d.tt || d.yk ? ttSentences(cues) : dubSentences(cues, d.lang)).map((s) => {
       const o = old.get(`${s.start}|${s.src}`);
       return o ? Object.assign(s, { ko: o.ko, tried: o.tried, prep: o.prep }) : s;
     });
@@ -8235,6 +8238,8 @@
   // 틱톡 자막을 띄우는 동안 1초에 한 번 화면에 박힌 자막 줄을 찾아, 있으면 그 줄 바로 위에 둔다 — 중국 틱톡은 대개
   // 중국어 자막이 박혀 있어 한국어가 그 줄을 반쯤 덮었다(2026-11-21 시험 화면). 4초 넘게 못 찾으면 보통 자리로.
   function dubAbove(d, v) {
+    // 유쿠: 유쿠 자막은 <video> 밖에 아래쪽(높이 80~86%)에 그려진다 — 유쿠가 자막을 띄우는 동안 우리 자막은 그 위에.
+    if (d.yk) return ykShowing ? RC.video.ykAbove : 0;
     if (!d.tt || d.noGrab) return 0;
     const now = Date.now();
     // 아직 줄을 못 찾았으면 0.3초마다(자막 줄이 처음 뜨는 순간 한국어가 그 위를 덮지 않게), 찾았으면 1초마다.
@@ -8269,6 +8274,7 @@
     // 틱톡: <video> 를 다른 영상에 다시 쓴다(주소 blob 도 그대로) — 영상 id 가 바뀌면 바로 끈다(사용자 2026-11-21:
     // 넘겨도 앞 영상 자막이 몇 초 남아 새 영상 위에 나왔다).
     if (TIKTOK && d.itemId && ttItemId(v) !== d.itemId) return dubStop();
+    if (YOUKU && d.ykVid && ykVid() !== d.ykVid) return dubStop(); // 다음 화로 넘어감
     if (YOUTUBE && d.videoId && ytVideoId() !== d.videoId) {
       const keep = dubWanted;
       dubStop();
@@ -8335,6 +8341,7 @@
     const d = { video, sentences: [], cur: -1, lang: '', status: '대본 받는 중…', auto, startedAt: Date.now() };
     if (YOUTUBE) d.videoId = ytVideoId();
     if (TIKTOK) d.itemId = ttItemId(video);
+    if (YOUKU) d.ykVid = ykVid();
     dub = d;
     if (YOUTUBE && !auto) dubWanted = true;
     ensureGlossary();
@@ -8355,7 +8362,9 @@
         ? await ytLoadCues(d)
         : TIKTOK && d.itemId && ttItems.has(d.itemId)
           ? await ttLoadCues(d)
-          : dubTrackCues(d);
+          : YOUKU && d.ykVid && ykItems.has(d.ykVid)
+            ? await ykLoadCues(d)
+            : dubTrackCues(d);
       if (d !== dub) return;
       if (cues) dubSetCues(d, cues);
       else if (auto) return dubStop();
@@ -8614,6 +8623,190 @@
       s.ko = null;
     });
     return out;
+  }
+
+  // --- 유쿠(youku.tv 해외판 · youku.com): 영상마다 언어별 자막(ASS) ---
+  // 사용자(2026-12-07): 유쿠에는 한국어·외국어 자막이 있는 영상이 많다 — 유쿠에서도 쓰게. 유쿠 플레이어는 영상마다
+  // 재생 정보(JSONP)로 그 영상의 자막을 언어별로 다 받는다(중국어 간체 chs·번체 cht·en·ja·kr·es·po·th·id·vi·ms …, ASS 파일).
+  // 확장의 yk-main.js(페이지 쪽)가 영상 id → 자막 목록을 넘겨 주면(문서 이벤트 'lzk-yk-items'), 사람이 만든 내 언어 자막은
+  // 그대로, 없으면 원래 말(중국어) 자막을 받아 한 줄씩 옮겨 그 시각에 띄운다. 유쿠가 AI 로 옮긴 자막(auto_translation —
+  // 2026-12-07 Beyond Time's Gaze 의 '한국어 Auto-translation')은 사람 자막으로 치지 않는다: 원문을 우리 길(문장 용어집·
+  // 바꿀 말·받는 말 표·다듬기)로 옮긴다. 유쿠 자막은 화면 아래에 따로 그려져(<video> 밖) 우리 자막은 그 위에 둔다.
+  const YOUKU = /(^|\.)youku\.(tv|com)$/.test(location.hostname);
+  const ykItems = new Map(); // 영상 id(XNjU…==) → { caps: [{ code, name, url, auto }], title }
+  const ykCues = new Map(); // 자막 주소 → 받은 자막 줄
+  const ykNone = new Set(); // 자막이 없거나 내 언어로 말하는 영상 — 다시 보지 않는다
+  let ykHooked = false;
+  let ykLatest = ''; // 가장 최근에 재생 정보가 온 영상(주소에 id 가 없는 페이지)
+  let ykShowing = ''; // 유쿠 플레이어가 지금 띄우는 자막 파일(마지막으로 받은 것)
+
+  function ykListen() {
+    if (ykHooked || !YOUKU) return;
+    ykHooked = true;
+    document.addEventListener('lzk-yk-items', (e) => {
+      try {
+        for (const [id, it] of Object.entries(JSON.parse(String(e.detail || '{}')))) {
+          if (it && Array.isArray(it.caps)) {
+            ykItems.set(id, it);
+            ykLatest = id;
+          }
+        }
+      } catch {
+        /* 모양이 다르다 */
+      }
+    });
+    document.addEventListener('lzk-yk-sub', (e) => {
+      ykShowing = String(e.detail || '');
+    });
+    document.dispatchEvent(new CustomEvent('lzk-yk-ask')); // 페이지 쪽이 먼저 모아 둔 것
+  }
+
+  // 지금 영상 id — 주소의 /id_XNjU…==.html(해외판 /v/v_show/, 국내판 v.youku.com/v_show/), 없으면 가장 최근 것.
+  function ykVid() {
+    let p = location.pathname;
+    try {
+      p = decodeURIComponent(p);
+    } catch {
+      /* 그대로 */
+    }
+    const m = /\/id_([A-Za-z0-9+/_-]+=*)/.exec(p);
+    return m ? m[1] : ykLatest;
+  }
+
+  // 유쿠 자막 언어 이름 → 구글 코드(chs·default = 간체, cht = 번체, kr = 한국어, po = 포르투갈어)
+  const YK_LANG = { chs: 'zh-CN', default: 'zh-CN', zh: 'zh-CN', cht: 'zh-TW', kr: 'ko', kor: 'ko', jp: 'ja', jpn: 'ja', po: 'pt', ara: 'ar', fil: 'tl' };
+  const ykLang = (code) => {
+    const c = String(code || '').toLowerCase();
+    return YK_LANG[c] || c.split(/[-_]/)[0].slice(0, 3);
+  };
+  const ykSameFile = (a, b) => !!a && !!b && a.replace(/^https?:/, '') === b.replace(/^https?:/, '');
+
+  // 띄울 자막: 사람이 만든 내 언어 자막이면 그대로(asIs), 아니면 원래 말(중국어 간체 → 번체 → 영어 …)을 옮긴다.
+  // 원래 말이 내 언어(중국어 사용자)면 null.
+  function ykPick(it) {
+    const caps = ((it && it.caps) || []).filter((c) => c && c.url);
+    if (!caps.length) return null;
+    const orig =
+      caps.find((c) => /^(chs|default|zh)$/i.test(c.code)) || caps.find((c) => /^cht$/i.test(c.code)) ||
+      caps.find((c) => !c.auto && ykLang(c.code) === 'en') || caps.find((c) => !c.auto) || caps[0];
+    if (ttMine(ykLang(orig.code))) return null; // 내 언어로 된 원문 — 유쿠가 이미 띄운다
+    const human = caps.find((c) => !c.auto && ttMine(ykLang(c.code)));
+    if (human) return { cap: human, asIs: true };
+    return { cap: orig, asIs: false };
+  }
+
+  // ASS 자막 → [{ start, end, text }] (ms). [Events] 의 Format 줄대로 칸을 나누고, 꾸밈 {\…}·줄바꿈 \N 을 없앤다.
+  function ykParseAss(text) {
+    const cues = [];
+    const ms = (s) => {
+      const m = /^(\d+):(\d+):(\d+(?:\.\d+)?)$/.exec(String(s || '').trim());
+      return m ? Math.round((Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) * 1000) : NaN;
+    };
+    let events = false;
+    let fmt = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text'];
+    for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+      const line = raw.trim();
+      if (/^\[events\]/i.test(line)) {
+        events = true;
+        continue;
+      }
+      if (line.startsWith('[')) {
+        events = false;
+        continue;
+      }
+      if (!events) continue;
+      if (/^format\s*:/i.test(line)) {
+        fmt = line.replace(/^format\s*:/i, '').split(',').map((s) => s.trim().toLowerCase());
+        continue;
+      }
+      if (!/^dialogue\s*:/i.test(line)) continue;
+      const parts = line.replace(/^dialogue\s*:/i, '').split(',');
+      const n = fmt.length;
+      const vals = parts.slice(0, n - 1).concat(parts.slice(n - 1).join(','));
+      const get = (k) => vals[fmt.indexOf(k)] || '';
+      const start = ms(get('start'));
+      const end = ms(get('end'));
+      const t = get('text').replace(/\{[^}]*\}/g, '').replace(/\\[Nn]/g, ' ').replace(/\\h/g, ' ').replace(/\s+/g, ' ').trim();
+      if (t && Number.isFinite(start) && Number.isFinite(end) && end > start) cues.push({ start, end, text: t });
+    }
+    return cues.sort((a, b) => a.start - b.start);
+  }
+
+  async function ykFetchAss(url) {
+    const ok = (t) => typeof t === 'string' && /\[Events\]|Dialogue\s*:/i.test(t);
+    try {
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctl && setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(url, ctl ? { signal: ctl.signal } : {});
+      clearTimeout(timer);
+      const t = r.ok ? await r.text() : '';
+      if (ok(t)) return t;
+    } catch {
+      /* 다른 사이트에서 막힘 — 확장 권한으로 다시 */
+    }
+    const t = await new Promise((resolve) => {
+      try {
+        GM_xmlhttpRequest({ method: 'GET', url, timeout: 10000, onload: (r) => resolve(r.status === 200 ? r.responseText : ''), onerror: () => resolve(''), ontimeout: () => resolve('') });
+      } catch {
+        resolve('');
+      }
+    });
+    if (ok(t)) return t;
+    throw new Error('유쿠 자막 파일을 받지 못했습니다');
+  }
+
+  async function ykLoadCues(d) {
+    const id = d.ykVid;
+    const p = ykPick(ykItems.get(id));
+    if (!p) {
+      ykNone.add(id);
+      d.status = '자막이 없거나 내 언어로 말하는 영상이라 자막을 띄우지 않습니다';
+      return null;
+    }
+    const lang = ykLang(p.cap.code);
+    d.from = lang;
+    d.lang = p.asIs ? MY2 : lang.split('-')[0].toLowerCase();
+    d.yk = true;
+    d.ykAsIs = p.asIs;
+    d.asr = false; // 유쿠 자막은 사람이 시각을 맞춘 것 — 화면 자막 읽기보다 이쪽
+    let cues = ykCues.get(p.cap.url);
+    if (!cues) {
+      cues = ykParseAss(await ykFetchAss(p.cap.url));
+      if (ykCues.size > 50) ykCues.clear();
+      ykCues.set(p.cap.url, cues);
+    }
+    if (!cues.length) {
+      ykNone.add(id);
+      return null;
+    }
+    d.ykFile = p.cap.url;
+    d.status = p.asIs ? '유쿠 내 언어 자막' : '유쿠 자막 옮기는 중…';
+    return cues;
+  }
+
+  // 0.4초마다: 재생 중인 유쿠 영상에 자막 목록이 있으면 그 자막으로. 다음 화로 넘어가면(영상 id 가 바뀜) dubTick 이 끄고
+  // 여기서 새로 켠다. 유쿠가 같은 내 언어 사람 자막을 이미 띄우고 있으면 겹쳐 띄우지 않는다.
+  function ykTick() {
+    if (!dubCfg.pageSubs || !dubCfg.subs || document.visibilityState !== 'visible') return;
+    const v = livePlayingVideo();
+    const id = v && ykVid();
+    if (!id || ykNone.has(id)) return;
+    const it = ykItems.get(id);
+    if (!it) return; // 재생 정보가 아직 — 다음 번에
+    const p = ykPick(it);
+    if (!p) {
+      ykNone.add(id);
+      return;
+    }
+    const dup = p.asIs && ykSameFile(ykShowing, p.cap.url);
+    // 자막 목록이 오기 전에 다른 길(영상 재생 때의 자막 트랙 보기)로 먼저 켜졌으면(dub.yk 없음) 유쿠 자막으로 다시 켠다.
+    if (dub && dub.video === v && dub.ykVid === id && dub.yk) {
+      if (dup) dubStop();
+      return;
+    }
+    if (dup) return;
+    if (dub) dubStop();
+    dubStart(v, true);
   }
 
   // --- 다른 사이트의 <video>: 자막 트랙 ---
@@ -10165,6 +10358,10 @@
     if (TIKTOK) {
       ttListen();
       setInterval(ttTick, 300);
+    }
+    if (YOUKU) {
+      ykListen();
+      setInterval(ykTick, 400);
     }
     setInterval(hsTick, RC.video.hsEveryMs);
     // 넘기면 앞 영상이 멈춘다 — 다음 liveTick(0.7초)을 기다리지 않고 그 영상의 실시간 자막을 바로 내린다.

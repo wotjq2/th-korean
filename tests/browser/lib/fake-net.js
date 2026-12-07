@@ -110,7 +110,10 @@ function start({ pages, glossary }) {
     }
     if (pages[host]) {
       hits.push(`${host}${decodeURIComponent(u.pathname + u.search)}`);
-      return send(200, pages[host](u), 'text/html; charset=utf-8');
+      const page = pages[host](u);
+      // 페이지가 { type, body } 를 돌려주면 그 꼴로(스크립트·자막 파일 — 유쿠 시험)
+      if (page && typeof page === 'object') return send(page.code || 200, page.body, page.type);
+      return send(200, page, 'text/html; charset=utf-8');
     }
     other.push(`${host}${u.pathname}`);
     send(404, 'not found');

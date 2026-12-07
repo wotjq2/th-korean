@@ -255,7 +255,7 @@ async function main() {
     else fs.copyFileSync(file, to);
   }
 
-  for (const f of ['background.js', 'popup.html', 'popup.js', 'yt-main.js', 'tt-main.js']) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));
+  for (const f of ['background.js', 'popup.html', 'popup.js', 'yt-main.js', 'tt-main.js', 'yk-main.js']) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));
   if (TEST_BG_PRELUDE) {
     fs.writeFileSync(path.join(OUT, 'background.js'), fs.readFileSync(path.resolve(TEST_BG_PRELUDE), 'utf8') + '\n' + fs.readFileSync(path.join(SRC, 'background.js'), 'utf8'));
   }
@@ -322,6 +322,14 @@ async function main() {
         // 틱톡이 영상마다 가진 자동 자막(WebVTT) 주소 — 영상 정보 답은 페이지 쪽에서만 보인다(src/tt-main.js).
         matches: ['https://www.tiktok.com/*'],
         js: ['tt-main.js'],
+        run_at: 'document_start',
+        world: 'MAIN',
+      },
+      {
+        // 유쿠(해외판 youku.tv·국내판 youku.com)가 영상마다 받는 자막 목록(언어별 ASS 주소) — 재생 정보 답(JSONP)은
+        // 페이지 쪽에서만 보인다(src/yk-main.js).
+        matches: ['https://*.youku.tv/*', 'https://*.youku.com/*'],
+        js: ['yk-main.js'],
         run_at: 'document_start',
         world: 'MAIN',
       },

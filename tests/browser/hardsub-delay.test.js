@@ -1,0 +1,139 @@
+// 화면에 박힌 자막 영상을 2초 늦춰 보여 주기(2026-12-07) — 사용자: 박힌 자막은 화면에 떠야 알 수 있어 번역이 늘 늦고, 짧은 한
+// 글자 줄은 읽기도 전에 사라진다 → 영상(그림·소리)을 2초 늦게 보여 주고 그동안 읽고 옮겨, 원래 자막과 같은 순간에 띄우고 내린다.
+// 가짜 드라마 페이지(drama.example.com): canvas 로 그린 영상(배경 색이 시간 따라 돈다 — 그림이 몇 초 전 것인지 색으로 잰다)에
+// 중국어 자막을 박아 넣는다(0.4초짜리 '走' 포함). 번역 도우미는 lib/fake-helper.js(그림을 자를 때 그리던 줄을 '읽는다').
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { describe, test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { open } = require('./lib/session');
+const { sleep } = require('./lib/chrome');
+
+const T = { timeout: 90000 };
+const D = 2000; // config 기본 hsDelayMs
+
+// [시작 ms, 끝 ms, 줄] — 재생 단추를 누른 때부터
+const LINES = [
+  [1000, 3000, '我们得赶快离开这里'],
+  [3400, 3800, '走'],
+  [4200, 6200, '天快黑了，快回家吧'],
+  [6600, 8600, '你们先走，我来断后'],
+  [9000, 11000, '明天见，路上小心'],
+];
+
+const page = () => `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>测试剧 第1集</title></head>
+<body style="margin:0;background:#222"><div id="player" style="position:relative;width:960px;height:540px;margin:20px">
+<video id="v" muted playsinline style="width:960px;height:540px;background:#000;display:block"></video></div>
+<button id="go" style="font-size:20px;margin:20px">play</button>
+<script>
+const LINES = ${JSON.stringify(LINES)};
+const VW = 1280, VH = 720;
+const c = document.createElement('canvas'); c.width = VW; c.height = VH; const g = c.getContext('2d');
+let t0 = 0, cur = null;
+window.__log = [];
+// 배경 색(hue) = 지난 시간 / 20 — 2초면 100도
+window.hueAt = (t) => (t / 20) % 360;
+function frame() {
+  const t = t0 ? performance.now() - t0 : 0;
+  g.fillStyle = 'hsl(' + hueAt(t) + ',60%,40%)'; g.fillRect(0, 0, VW, VH);
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(140, 120, 360, 220); g.fillRect(760, 200, 300, 160);
+  const L = t0 ? LINES.find(([a, b]) => t >= a && t < b) : null;
+  const text = L ? L[2] : '';
+  if (text) {
+    g.font = 'bold 40px "Microsoft YaHei", "Segoe UI", sans-serif'; g.textAlign = 'center';
+    g.lineWidth = 6; g.strokeStyle = '#000'; g.strokeText(text, VW / 2, VH * 0.9); g.fillStyle = '#fff'; g.fillText(text, VW / 2, VH * 0.9);
+  }
+  if (text !== cur) { cur = text; document.documentElement.setAttribute('data-test-sub', text); if (t0) __log.push({ text, at: performance.now() - t0 }); }
+}
+setInterval(frame, 33); frame();
+const v = document.getElementById('v'); v.srcObject = c.captureStream(30);
+document.getElementById('go').onclick = () => { t0 = performance.now(); v.play(); };
+// 우리 자막(.lzk-dubsub)이 바뀐 때
+window.__ours = [];
+const seen = () => { const e = document.querySelector('.lzk-dubsub'); const tx = e && !e.hidden ? e.textContent : ''; const last = __ours[__ours.length - 1];
+  if ((last ? last.text : '') !== tx) __ours.push({ text: tx, at: t0 ? performance.now() - t0 : 0 }); };
+new MutationObserver(seen).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+// 그림의 색(hue) 재기: 진짜 영상(지금)과 우리 canvas(늦춘 것)
+window.hueOf = (el) => { const k = document.createElement('canvas'); k.width = 8; k.height = 8; const x = k.getContext('2d'); x.drawImage(el, 0, 0, 8, 8);
+  const [r, gg, b] = x.getImageData(1, 1, 1, 1).data; const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b); if (mx === mn) return -1;
+  let h = mx === r ? (gg - b) / (mx - mn) : mx === gg ? 2 + (b - r) / (mx - mn) : 4 + (r - gg) / (mx - mn); h *= 60; return (h + 360) % 360; };
+</script></body></html>`;
+
+describe('화면 자막 영상 2초 늦춰 보여 주기', () => {
+  let S;
+  let t;
+  before(async () => {
+    S = await open({ pages: { 'drama.example.com': page }, glossary: '', prelude: path.join(__dirname, 'lib/fake-helper.js') });
+    await S.setMyLang('ko');
+    // 원격 설정(config.json — 중국어 바꿀 말 走→走吧 등)을 미리 넣어 둔다: 새 프로필의 첫 페이지는 받기 전 기본값으로 돈다
+    await S.setStore({ 'gm:remoteConfig': { text: fs.readFileSync(path.join(__dirname, '../../config.json'), 'utf8'), at: Date.now() } });
+    t = await S.chrome.tab();
+    await t.go('https://drama.example.com/ep1');
+    await t.click('#go'); // 누름 = 사용자 동작(소리 길을 열 수 있다)
+  });
+  after(async () => S && S.close());
+
+  test('늦추기가 켜지고, 덮은 그림은 진짜 영상보다 2초 늦다', T, async () => {
+    await t.until(`document.querySelector('canvas.lzk-vdelay')`, 15000, '늦춘 그림(canvas)');
+    await sleep(3000); // 2초를 모은 뒤
+    const box = await t.ev(`(() => { const a = document.getElementById('v').getBoundingClientRect(); const b = document.querySelector('canvas.lzk-vdelay').getBoundingClientRect();
+      return [a.left - b.left, a.top - b.top, a.width - b.width, a.height - b.height].map((x) => Math.round(x)); })()`);
+    assert.deepEqual(box, [0, 0, 0, 0], '영상과 같은 자리·크기');
+    // 색 차이 = 늦은 시간 / 20 (도)
+    const diffs = [];
+    for (let i = 0; i < 5; i++) {
+      diffs.push(await t.ev(`(() => { const a = hueOf(document.getElementById('v')); const b = hueOf(document.querySelector('canvas.lzk-vdelay')); return (a - b + 360) % 360; })()`));
+      await sleep(150);
+    }
+    const lag = diffs.sort((x, y) => x - y)[2] * 20;
+    assert.ok(Math.abs(lag - D) < 250, `그림이 ${lag} ms 늦다(기대 ${D})`);
+  });
+
+  test('자막이 원래 줄과 같은 순간(늦춘 화면 기준)에 뜨고 내리며, 0.4초짜리 한 글자 줄도 띄운다', T, async () => {
+    await t.until(`__log.length >= 10 && performance.now() > 0`, 30000, '자막 줄 모두 지나감');
+    await sleep(D + 2500); // 늦춘 화면이 마지막 줄까지 보여 줄 때까지
+    const log = await t.ev('__log');
+    const ours = await t.ev('__ours');
+    const appear = (text) => log.find((x) => x.text === text);
+    const gone = (text) => log[log.findIndex((x) => x.text === text) + 1];
+    const oursOn = (needle) => ours.find((x) => x.text.includes(needle));
+    const report = JSON.stringify({ log, ours });
+    // 늦추기가 켜진 뒤의 줄(첫 줄은 그 줄을 읽고 나서 늦추기를 켠다)
+    for (const [src, needle] of [['天快黑了，快回家吧', '天快黑了'], ['你们先走，我来断后', '掩护撤退'], ['明天见，路上小心', '明天见']]) {
+      const a = appear(src);
+      const o = oursOn(needle);
+      assert.ok(a && o, `${src}: 원래 줄·우리 자막 ${report}`);
+      const d = o.at - a.at;
+      assert.ok(Math.abs(d - D) < 350, `${src}: 우리 자막이 원래 줄보다 ${Math.round(d)} ms 뒤(기대 ${D}) ${report}`);
+      const off = ours[ours.indexOf(o) + 1];
+      const g = gone(src);
+      assert.ok(off && g, `${src}: 내림 ${report}`);
+      assert.ok(Math.abs(off.at - g.at - D) < 400, `${src}: 우리 자막을 원래 줄이 사라진 뒤 ${Math.round(off.at - g.at)} ms 에 내림(기대 ${D}) ${report}`);
+    }
+    // 0.4초 '走' — 앞뒤 줄 사이에 따로 떴다(구글이 '걷다' 로 옮기지 않게 '走吧' 로 바꿔 옮긴 것)
+    const walk = oursOn('走吧');
+    assert.ok(walk, `'走' 줄을 띄웠다 ${report}`);
+    assert.ok(Math.abs(walk.at - appear('走').at - D) < 350, `'走' 가 제때 ${Math.round(walk.at - appear('走').at)} ms ${report}`);
+    // 한두 글자 줄도 찾느라 글자 읽기(도우미)를 마구 부르지 않는다: 줄 5개에 5번(2026-12-07 잼), 넉넉히 10번까지
+    const ocr = Number(await t.ev(`document.documentElement.getAttribute('data-test-ocr')`));
+    assert.ok(ocr <= 10, `글자 읽기 ${ocr}번`);
+  });
+
+  test('멈추면 늦춘 그림도 그 자리에서 멈춘다(2초 더 흘러가지 않는다)', T, async () => {
+    await t.ev(`document.getElementById('v').pause(); 1`);
+    await sleep(300);
+    const a = await t.ev(`hueOf(document.querySelector('canvas.lzk-vdelay'))`);
+    await sleep(1200);
+    const b = await t.ev(`hueOf(document.querySelector('canvas.lzk-vdelay'))`);
+    assert.ok(Math.abs(a - b) < 3, `멈춘 동안 그림이 바뀜 ${a} → ${b}`);
+    await t.ev(`document.getElementById('v').play().then(() => 1)`);
+    await sleep(800);
+    const c = await t.ev(`hueOf(document.querySelector('canvas.lzk-vdelay'))`);
+    assert.ok(Math.abs(c - b) > 3, '다시 틀면 이어서 움직인다');
+  });
+
+  test('확장 오류 없음', async () => {
+    assert.deepEqual(t.errors(), []);
+  });
+});

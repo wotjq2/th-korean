@@ -305,3 +305,27 @@ test('유쿠: 페이지 쪽(yk-main.js)이 재생 정보 JSONP 답에서 자막 
   win.fetch('https://acs.youku.tv/other.json');
   assert.deepEqual(events.filter((e) => e.type === 'lzk-yk-sub').map((e) => e.detail), ['http://sub.ykimg.com/0400/b.ass', 'https://sub.ykimg.com/0400/c.ass?x=1']);
 });
+
+test('자막 파일: 곧 나올 문장은 작게 먼저(첫 자막이 늦지 않게), 나머지는 끝까지 뒤에서 모두 옮긴다(2026-12-07)', async () => {
+  const s = load();
+  const sizes = [];
+  const firsts = [];
+  s.peek('(f) => { dubTranslateBatch = f; }')(async (d, batch) => {
+    sizes.push(batch.length);
+    firsts.push(batch[0].start);
+    for (const x of batch) { x.tried = true; x.ko = 'ko:' + x.src; }
+  });
+  const video = { currentTime: 600 }; // 10분에서 시작(가운데로 넘긴 것과 같다)
+  const sentences = Array.from({ length: 400 }, (_, i) => ({ src: 's' + i, start: i * 3000, end: i * 3000 + 2500, next: (i + 1) * 3000 }));
+  const d = { video, sentences };
+  s.peek('(x) => { dub = x; }')(d);
+  await s.peek('dubTranslate')(d);
+  assert.ok(sentences.every((x) => x.ko), '모두 옮겼다');
+  assert.equal(sizes[0], 6, '처음은 곧 나올 6개만');
+  assert.equal(firsts[0], 597000, '지금 보는 곳부터(지금 떠 있는 597초 문장)');
+  assert.ok(sizes.slice(2).every((n) => n <= 40), '나머지는 40개 묶음');
+  assert.ok(sizes.length < 20, `묶음 수 ${sizes.length}`);
+  // 앞으로 나올 것을 다 옮긴 뒤에 지나간 앞부분
+  const back = firsts.findIndex((t) => t < 597000);
+  assert.ok(back > 0 && firsts.slice(0, back).every((t) => t >= 597000));
+});

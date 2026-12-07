@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.38.1
+// @version      1.38.2
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -534,6 +534,9 @@
       hsShowMs: 1200,
       hsShowCharMs: 60,
       hsShowMaxMs: 3000,
+      // 2초 늦춰 보여 주기(2026-12-07): 화면 자막을 읽는 영상은 그림·소리를 이만큼 늦게 보여 주고, 그동안 읽고 옮긴 자막을
+      // 원래 자막과 같은 순간에 띄우고 내린다. 0 이면 끈다(예전처럼 읽는 대로 바로).
+      hsDelayMs: 2000,
     },
     // 화면 자막 언어를 영상(제목·자동 자막)으로 못 가늠할 때 읽어 볼 언어(구글 코드, 4개까지).
     hardsub: { fallback: ['zh-CN', 'en'] },
@@ -916,6 +919,7 @@
     hsMinPeak: [3, 60],
     hsShowMs: [0, 5000],
     hsShowCharMs: [0, 300],
+    hsDelayMs: [0, 5000],
     hsShowMaxMs: [0, 8000],
   };
 
@@ -7836,6 +7840,10 @@
   const DUB_MAX_MS = 7000; // 자동 자막은 마침표가 없어 길이로도 끊는다
   const DUB_MAX_CHARS = 90;
   const DUB_BATCH = 40; // 한 번에 옮기는 문장 수 — 지금 보는 곳부터
+  const DUB_FIRST = 6; // 곧 나올 문장이 아직이면 이만큼만 먼저(첫 자막이 늦지 않게)
+  const DUB_SOON_MS = 20000; // '곧 나올' = 지금부터 20초 안에 시작
+  const DUB_FAR_MS = 120000; // 2분 넘게 뒤의 문장은
+  const DUB_PACE_MS = 350; // 묶음 사이에 이만큼 쉰다(구글에 한꺼번에 몰리지 않게)
   const DUB_KO_PER_SEC = 5.8; // 한국어 음성이 1배 빠르기로 1초에 읽는 글자 수(대략)
   const DUB_MALE = /InJoon|Hyunsu|Bong|Gook|남성/i;
   let dubCfg = { ...DUB_DEFAULTS, ...GM_getValue(DUB_KEY, {}) };
@@ -8020,6 +8028,9 @@
   }
 
   // 지금 보는 곳부터 차례로 옮긴다(앞부분이 먼저 준비돼야 바로 들린다). 못 옮긴 것은 유튜브 한국어 자막으로.
+  // 2026-12-07 사용자: 자막 파일은 시작과 동시에 모두 옮기자 — 곧 나올 문장(DUB_SOON_MS 안)이 아직이면 그것만 작게
+  // (DUB_FIRST) 먼저 옮겨 첫 자막이 늦지 않게 하고(영상을 막 틀었을 때·크게 넘겼을 때 — 예전에는 늘 40개 묶음이라 첫 줄이
+  // 그만큼 기다렸다), 나머지는 끝까지 뒤에서 옮긴다. 먼 곳(DUB_FAR_MS 뒤)은 묶음 사이에 쉬어 구글에 한꺼번에 몰리지 않게.
   async function dubTranslate(d) {
     if (d.translating) return;
     d.translating = true;
@@ -8029,7 +8040,12 @@
         const todo = d.sentences.filter((s) => s.ko == null && !s.tried);
         if (!todo.length) break;
         todo.sort((a, b) => (a.next < now) - (b.next < now) || a.start - b.start);
-        await dubTranslateBatch(d, todo.slice(0, DUB_BATCH));
+        const soon = todo[0].next >= now && todo[0].start < now + DUB_SOON_MS;
+        const n = soon ? DUB_FIRST : DUB_BATCH;
+        const far = todo[0].next < now ? todo[0].start < now - DUB_FAR_MS : todo[0].start > now + DUB_FAR_MS;
+        if (!soon && far) await new Promise((r) => setTimeout(r, DUB_PACE_MS));
+        if (d !== dub) break;
+        await dubTranslateBatch(d, todo.slice(0, n));
         dubStatus();
       }
       if (d === dub && d.koFallback && d.sentences.some((s) => !s.ko)) await dubUseFallback(d);
@@ -9249,7 +9265,10 @@
     const hsHere = (!mine || dub.failed || dub.asr) && hsOwns(dubPanel.lzkVideo);
     if (!on && !liveHere && !hsHere)
       st.textContent = YOUTUBE ? '꺼짐 — 자막을 미리 받아 한국어로 옮겨 보여 줍니다' : '꺼짐 — 켜 두면 다음 영상으로 넘겨도 계속 한국어 자막';
-    else if (hsHere) st.textContent = `화면에 박힌 ${hsLangName(hs.last)} 자막을 읽어 옮기는 중 · ${hs.lines}줄 (번역 도우미)`.replace('  ', ' ');
+    else if (hsHere) {
+      const late = hs.vd && typeof hs.vd === 'object' ? ` · 영상을 ${Math.round(hs.vd.D / 100) / 10}초 늦춰 자막 시각을 맞춤` : '';
+      st.textContent = `화면에 박힌 ${hsLangName(hs.last)} 자막을 읽어 옮기는 중 · ${hs.lines}줄${late} (번역 도우미)`.replace('  ', ' ');
+    }
     else if (!mine || dub.failed) st.textContent = `${mine ? `${dub.status} ` : liveHere ? '자막 파일이 없는 영상 · ' : '켜짐 · '}${liveNote()}`;
     else if (!dub.sentences.length) st.textContent = dub.status;
     else {
@@ -9782,7 +9801,10 @@
   // 노란 자막(예능·중국 드라마·동남아 영상에 흔하다): 빨강·초록이 높고 파랑이 낮으며 초록이 빨강의 70% 넘게(주황·피부색은 아님).
   // 흰 자막처럼 밝은 글자로 본다(1.35.6 — 전에는 흰색·회색만 글자라 노란 자막 94줄 중 5줄만 찾았다). 번역 도우미 엔진도 같은 꼴.
   const hsYellow = (r, g, b) => r >= 170 && g >= 140 && b <= g - 50 && g >= r * 0.7;
-  function hsFind(px, w, h) {
+  // short: 2초 늦춰 보여 주는 동안(hsGrab) — 획이 적은 줄(한두 글자 '走'·'好')도 화면 가운데에 선 것이면 후보로 본다. 늦춰
+  // 보여 주는 동안에는 읽어 보고(글자 읽기가 자막이 아니면 거른다) 띄울 시간이 있다. 예전 기준(획 토막 hsMinPeak 줄, 폭이 줄
+  // 높이의 1.5배)으로는 한 글자 줄을 아예 못 찾았다(2026-12-07 시험 — 0.4초짜리 '走').
+  function hsFind(px, w, h, short = false) {
     const n = w * h;
     const lum = new Uint8Array(n);
     const ok = new Uint8Array(n);
@@ -9824,15 +9846,30 @@
     }
     let peak = 0;
     for (let y = 0; y < h; y++) if (rows[y] > peak) peak = rows[y];
-    if (peak < RC.video.hsMinPeak) return null;
+    const weak = peak < RC.video.hsMinPeak;
+    if (weak && !short) return null;
+    let R = rows;
+    if (weak) {
+      // 한두 글자 줄: 줄마다 세는 획 토막이 1~3개뿐이다('走' 는 가로획이 넓어 — 획 두께 한계 10 을 넘는다 — 세로획만 1~2,
+      // '好' 2~3. 영상 높이 360 에서 글자 20화소). 화면 가운데(폭의 20%)에서 시작한 토막만 다시 세어 한 토막이라도 있는 줄로 띠를
+      // 찾는다 — 가운데에 선 짧은 줄만(hsLineBox weak), 진짜 자막인지는 글자 읽기가 가른다.
+      R = new Uint16Array(h);
+      const c0 = Math.floor(w * 0.4);
+      const c1 = Math.ceil(w * 0.6);
+      for (let y = 0; y < h; y++) {
+        let m = 0;
+        for (let x = c0; x < c1; x++) if (ink[y * w + x] && !ink[y * w + x - 1]) m++;
+        R[y] = m;
+      }
+    }
     // 획 토막이 많은 줄들(빈 줄 둘까지는 잇는다), 높이 7~40(영상 높이의 2~11%). 로마자 자막은 획이 몰린 띠가 x 높이(글자
     // 크기의 절반쯤)뿐이라 작은 글씨는 7 화소까지 본다.
-    const thr = Math.max(3, Math.round(peak * 0.3));
+    const thr = weak ? 1 : Math.max(3, Math.round(peak * 0.3));
     const lines = [];
     let s0 = -1;
     let gap = 0;
     for (let y = 0; y <= h; y++) {
-      if (y < h && rows[y] >= thr) {
+      if (y < h && R[y] >= thr) {
         if (s0 < 0) s0 = y;
         gap = 0;
       } else if (s0 >= 0 && (++gap > 2 || y === h)) {
@@ -9843,12 +9880,12 @@
       }
     }
     if (!lines.length) return null;
-    const score = ([a, b]) => rows.slice(a, b).reduce((x, y) => x + y, 0);
+    const score = ([a, b]) => R.slice(a, b).reduce((x, y) => x + y, 0);
     const sc = lines.map(score);
     let bi = 0;
     lines.forEach((l, i) => sc[i] > sc[bi] && (bi = i));
     const used = new Set();
-    const main = hsLineBox(w, h, lum, ok, ink, lines, bi, used);
+    const main = hsLineBox(w, h, lum, ok, ink, lines, bi, used, weak);
     if (!main) return null;
     // 위·아래에 따로 선 다른 자막 줄(중국 드라마의 '중국어 줄 + 아래 영어 줄' — 두 줄은 따로 나왔다 따로 사라진다). 어느 줄을
     // 읽을지는 hsTick 이 고른다: 획이 가장 많은 줄만 보면 두 줄이 장면마다 번갈아 뽑혀 같은 줄을 두 번 보지 못했다
@@ -9865,7 +9902,8 @@
   }
 
   // 띠 줄 lines[seed] 에서 시작한 자막 줄 상자 { x, y, w, h, n, ct, cb, ch, lc, sig } 또는 null. used 에 쓴 띠 줄을 적는다.
-  function hsLineBox(w, h, lum, ok, ink, lines, seed, used) {
+  // weak: 획이 적은 줄(hsFind short) — 화면 한가운데(폭의 5% 안)에 선 것만, 대신 폭이 좁아도(한 글자) 된다.
+  function hsLineBox(w, h, lum, ok, ink, lines, seed, used, weak = false) {
     // 두 줄 자막: 띠(획이 몰린 줄) 높이가 비슷하고(0.55~1.8배) 띠 높이의 2배 안에 있는 위·아래 줄. 로마자는 띠가 x 높이(글자
     // 크기의 절반쯤)뿐이라 두 줄의 띠 사이가 띠 높이의 1.6배쯤 된다 — 전처럼 0.8배로는 영어·스페인어·러시아어·태국어 두 줄
     // 자막이 모두 윗줄만 잡혔다(2026-11-19 30개 언어 시험). 중국 드라마의 '중국어 줄 + 아래 영어 줄' 은 띠 높이가 절반쯤이라
@@ -9939,7 +9977,9 @@
     if (!best) return null;
     const bw = best.b - best.a;
     const fill = best.n / (bw * ch);
-    if (bw < lhc * 1.5 || fill < 0.05 || fill > 0.6 || Math.abs((best.a + best.b) / 2 - w / 2) > w * 0.16) return null;
+    const off = Math.abs((best.a + best.b) / 2 - w / 2);
+    if (weak ? bw < lhc * 0.6 || off > w * 0.05 : bw < lhc * 1.5 || off > w * 0.16) return null;
+    if (fill < 0.05 || fill > 0.6) return null;
     // 띠 위·아래의 획이 드문 줄(로마자 b·d·g·p, 태국어·힌디어·크메르어의 위아래 부호)까지 늘린다 — 띠만 자르면 위아래가
     // 잘린다. 자막의 가로 범위 안 획만 센다: 화면 전체로 세면 배경(흰 옷·창틀)의 획을 따라 띠 높이만큼 늘어나, 중국어
     // 자막 위에 배경이 붙어 읽기가 망가졌다(정확 22 → 20줄). 띠 한 줄의 평균 획 양의 6% 넘는 줄까지, 띠 높이의 0.9배까지.
@@ -10002,7 +10042,7 @@
       hsCv.height = h;
     }
     hsG.drawImage(v, 0, top, vw, vh - top, 0, 0, w, h);
-    const f = hsFind(hsG.getImageData(0, 0, w, h).data, w, h);
+    const f = hsFind(hsG.getImageData(0, 0, w, h).data, w, h, !!(hs && hs.v === v && hs.vd && typeof hs.vd === 'object'));
     if (!f) return null;
     const put = (g) => ({ ...g, k, top, vw, vh, above: (top + g.y / k) / vh });
     return { ...put(f), alts: (f.alts || []).map(put) };
@@ -10158,17 +10198,20 @@
     return out;
   }
 
-  async function hsRead(st, f) {
-    let crop;
+  // seg: 2초 늦춰 보여 주는 동안 이 줄의 줄 목록 칸(hsTrack) — 읽은 것을 거기에도 적는다. crop0: 미리 잘라 둔 그림(짧게 스친 줄).
+  async function hsRead(st, f, seg = null, crop0 = null) {
+    let crop = crop0;
     try {
-      crop = hsCrop(st.v, f);
+      if (!crop) crop = hsCrop(st.v, f);
     } catch {
       return;
     }
+    if (seg) seg.reading = true;
     st.busy = true;
     st.readAt = Date.now();
     const failed = () => {
       st.busy = false;
+      if (seg) seg.reading = false;
       hsFails++;
       hsNext = Date.now() + Math.min(30000, 2000 * hsFails);
     };
@@ -10231,6 +10274,7 @@
               st.on = true;
               if (st.v === liveVideo) liveVideo = null; // 실시간 자막을 띄우던 영상 — 이제 이쪽이 쓴다
               dubStatus();
+              vdStart(st); // 2초 늦춰 보여 주기 — 이제부터 원래 자막과 같은 순간에
             }
             try {
               // 로마자 언어는 원문 언어를 알려 준다 — 짧은 줄은 구글이 다른 로마자 언어로 잘못 알아보기도 한다
@@ -10248,7 +10292,13 @@
         }
         st.read = { ...f, text: j.text, ko, good };
         st.busy = false;
+        if (seg) {
+          seg.read = st.read;
+          seg.reading = false;
+          seg.crop = null;
+        }
         if (hs !== st) return;
+        if (st.vd && typeof st.vd === 'object') return; // 늦춰 보여 주는 중 — 띄우기는 보이는 화면 시각에 맞춰(hsRenderDelayed)
         // 줄이 번역보다 먼저 사라졌어도(1~2초짜리 자막) 방금까지 보이던 줄이면 띄운다 — hsRender 가 잠깐 더 둔다.
         // 예전에는 늦게 온 번역을 버려서, 짧은 대사가 이어지는 장면은 읽어 놓고도 한 줄도 못 보였다.
         if (good && ko && st.on && !(st.seen && hsSame(st.seen, f)) && Date.now() - st.readAt < 2500) hsShow(st, st.read);
@@ -10264,6 +10314,7 @@
   function hsRender() {
     const st = hs;
     if (!st) return;
+    if (st.vd && typeof st.vd === 'object') return; // 늦춰 보여 주는 중 — 그림을 그릴 때마다 hsRenderDelayed
     const r = st.read;
     const now = Date.now();
     if (st.on && st.seen && r && r.good && r.ko && hsSame(st.seen, r)) hsShow(st, r);
@@ -10287,15 +10338,31 @@
 
   function hsStop() {
     if (hs && hs.showing) dubShowSub('');
+    if (hs) {
+      hs.showing = false;
+      hs.shown = null;
+    }
+    if (vd) vdStop(true); // 끝난 영상이면 남은 2초를 마저 보여 주고 거둔다
     hs = null;
   }
 
   function hsTick() {
     // 내 언어 자막인 영상은 읽어 보고 알면(hsMine → st.mine) 그 영상만 쉰다(예전에는 중국어 사용자면 늘 껐다).
-    if (!RC.video.hsOn || !hsHelperOk || !dubCfg.subs) return hsStop();
+    if (!RC.video.hsOn || !dubCfg.subs) return hsStop();
+    if (!hsHelperOk) {
+      // 도우미가 잠깐 답하지 않는 것(글자 읽기로 바쁨)만으로 2초 늦춘 화면을 끊지 않는다 — 15초까지 기다린다
+      if (hs && hs.vd && typeof hs.vd === 'object') {
+        hs.lost = hs.lost || Date.now();
+        if (Date.now() - hs.lost < 15000) return;
+      }
+      return hsStop();
+    }
+    if (hs) hs.lost = 0;
     if (document.visibilityState !== 'visible' || Date.now() < hsNext) return;
     let v = livePlayingVideo();
-    if (!v && hs && hs.v.isConnected && hs.v.paused && !hs.v.ended) v = hs.v; // 멈춘 동안에는 보이던 번역을 그대로
+    // 멈춘 동안에는 보이던 번역을 그대로. 2초 늦춰 보여 주는 영상은 화면 밖으로 스크롤해도(댓글 보기) 이어 읽는다 —
+    // 끊으면 그림·소리가 2초 건너뛰고, 돌아오면 다시 멈칫한다.
+    if (!v && hs && hs.v.isConnected && !hs.v.ended && (hs.v.paused || (hs.vd && typeof hs.vd === 'object'))) v = hs.v;
     if (!(YOUTUBE || dubCfg.pageSubs) || !v) return hsStop();
     if (YOUTUBE && v.closest('.html5-video-player')?.classList.contains(RC.youtube.adShowing)) return hsStop();
     // 자막 파일 자막(dub)이 문장을 가졌으면 그쪽. 아직 받는 중(광고 기다림 등, 문장 0)이면 화면 자막을 먼저 읽는다 —
@@ -10310,6 +10377,17 @@
     }
     const st = hs;
     if (st.tainted || st.mine || v.paused || v.seeking) return hsRender();
+    const late = st.vd && typeof st.vd === 'object'; // 2초 늦춰 보여 주는 중(vdStart) — 줄마다 나타나고 사라진 시각을 적어 둔다
+    // 자막을 맡았는데 아직 늦추지 않았으면(사용자가 이 페이지를 아직 한 번도 누르지 않아 소리 길이 막혔던 경우 등) 다시
+    if (st.on && !st.vd && Date.now() > (st.vdNext || 0)) vdStart(st);
+    // 짧게 스쳐 한 번만 보인 줄 — 처음 본 순간 잘라 둔 그림으로 읽는다(앞 읽기가 끝난 뒤). 보이는 화면이 이미 지나간 줄,
+    // 밀린 것(어수선한 장면에서 가운데 짧은 무늬가 줄줄이 잡힐 때)은 버린다 — 늦게 읽어 봐야 띄울 때가 없다.
+    if (late && !st.busy && st.wait && st.wait.length) {
+      const seen = st.vd.shownMt;
+      st.wait = st.wait.filter((s) => !s.read && !s.reading && !(seen != null && s.b + RC.video.hsShowMaxMs < seen)).slice(-4);
+      const sg = st.wait.shift();
+      if (sg) hsRead(st, sg.f, sg, sg.crop);
+    }
     // 2분 넘게 자막을 한 줄도 못 읽은 영상(박힌 자막이 없는 영상)은 2초에 한 번만 본다.
     if (++st.ticks > 120000 / RC.video.hsEveryMs && !st.hits && st.ticks % 8) return;
     let f = null;
@@ -10326,6 +10404,7 @@
         st.cand = null;
         st.same = 0;
       }
+      if (late) hsTrack(st, null);
       return hsRender();
     }
     st.miss = 0;
@@ -10349,8 +10428,362 @@
       st.cand = f;
       st.same = 1;
     }
-    if (st.same >= 2 && !st.busy && !(st.read && hsSame(f, st.read))) hsRead(st, f);
+    if (late) hsTrack(st, f);
+    if (st.same >= 2 && !st.busy && !(st.read && hsSame(f, st.read))) hsRead(st, f, late ? st.seg : null);
     hsRender();
+  }
+
+  // 2초 늦춰 보여 주는 동안: 지금(진짜 영상 = 보이는 화면보다 2초 앞) 보이는 줄로 줄 목록(st.tl)을 이어 적는다.
+  // 줄 = { f, a: 나타난 때, b: 마지막으로 본 때(영상 시각 ms), n: 본 횟수, read, crop, closed }. 처음 보는 줄은 그 순간의 그림을
+  // 잘라 둔다 — 한 번만 보이고 사라지면(0.5초짜리 한 글자 줄) 그 그림으로 읽는다(예전에는 두 번 봐야 읽어 놓쳤다).
+  function hsTrack(st, f) {
+    const t = st.v.currentTime * 1000;
+    const tl = st.tl || (st.tl = []);
+    const half = RC.video.hsEveryMs / 2;
+    let seg = st.seg;
+    const close = (s) => {
+      s.closed = true;
+      if (!s.read && !s.reading && s.n < 2 && s.crop) (st.wait || (st.wait = [])).push(s);
+      else s.crop = null;
+    };
+    if (!f) {
+      if (seg && st.miss >= 2) {
+        close(seg);
+        st.seg = null;
+      }
+      return;
+    }
+    if (seg && hsSame(f, seg.f)) {
+      seg.b = t;
+      seg.n++;
+      return;
+    }
+    if (seg) close(seg);
+    seg = { f, a: Math.max(0, t - half), b: t, n: 1, read: null, crop: null, reading: false, closed: false };
+    if (st.read && hsSame(f, st.read)) seg.read = st.read; // 방금 읽은 그 줄(늦추기를 막 켰을 때)
+    else {
+      try {
+        seg.crop = hsCrop(st.v, f);
+      } catch {
+        seg.crop = null;
+      }
+    }
+    tl.push(seg);
+    if (tl.length > 3000) tl.splice(0, 1000);
+    st.seg = seg;
+  }
+
+  // 넘겼다(seek) — 넘긴 자리부터 뒤의 줄은 다시 본다(앞쪽 줄은 되감을 때 그대로 쓴다).
+  function hsSeekTo(st, t) {
+    if (!st || !st.tl) return;
+    st.tl = st.tl.filter((s) => s.b < t - 50);
+    for (const s of st.tl) s.closed = true;
+    st.seg = null;
+    st.wait = [];
+    st.cand = null;
+    st.same = 0;
+  }
+
+  // 보이는 화면(2초 전)의 시각에 맞는 줄의 번역을 띄운다: 원래 자막이 나타나는 순간 나타나고 사라지는 순간 내린다.
+  // 아주 짧은 줄(한 글자)은 다음 줄이 나오기 전까지 읽을 만큼(hsShowMs + 글자 수 × hsShowCharMs) 둔다.
+  function hsRenderDelayed(st, tm) {
+    const tl = st.tl || [];
+    let i = tl.length - 1;
+    while (i >= 0 && tl[i].a > tm) i--;
+    let on = null;
+    const seg = i >= 0 ? tl[i] : null;
+    const r = seg && seg.read;
+    if (r && r.good && r.ko) {
+      const V = RC.video;
+      let next = null;
+      for (let j = i + 1; j < tl.length && !next; j++) if (!(tl[j].read && !tl[j].read.good)) next = tl[j];
+      const keep = Math.min(V.hsShowMaxMs, V.hsShowMs + V.hsShowCharMs * r.ko.length);
+      const end = seg.closed ? Math.max(seg.b + V.hsEveryMs / 2, seg.a + keep) : Infinity;
+      if (tm < (next ? Math.min(end, next.a) : end)) on = r;
+    }
+    if (on) {
+      if (!st.showing || st.shown !== on) hsShow(st, on);
+    } else if (st.showing) {
+      dubShowSub('');
+      st.showing = false;
+      st.shown = null;
+    }
+  }
+
+  // --- 2초 늦춰 보여 주기(화면에 박힌 자막 영상, 2026-12-07) ---
+  // 사용자: 화면에 박힌 자막은 화면에 떠야 알 수 있어 번역이 늘 한 박자 늦고, 0.5초짜리 한 글자 줄(走·好)은 읽기도 전에
+  // 사라진다 → 영상을 2초 늦게 보여 주면(소리도 똑같이 — 입 모양·러닝타임 그대로, 시작만 2초 늦다) 그 2초 동안 읽고 옮겨
+  // 두어 원래 자막과 같은 순간에 띄우고 같은 순간에 내린다. 모든 사이트(유튜브·틱톡·페이스북·유쿠 …)의 화면 자막 영상에.
+  // 원래 <video> 는 그대로 재생시키고(화면 자막 읽기는 늘 이 '2초 앞' 화면을 읽는다) 그 바로 뒤에 같은 자리·크기의
+  // <canvas> 를 덮어 2초 전 화면을 그린다 — 사이트의 단추·막대는 그 위에 그대로, 누르기는 canvas 를 지나 플레이어로.
+  // 소리는 Web Audio 로 돌려 2초 늦춘다. 크롬은 사이트의 소리 크기·음소거를 그 앞에서 먹인다(2026-12-07 잼: 0.25 → 0.25배,
+  // 음소거 → 0). 멈추면 그림·소리를 그 자리에서 함께 멈추고(AudioContext suspend), 넘기면(seek) 2초를 다시 모은다(그동안
+  // 넘긴 자리 그림). 켜는 때: 화면 자막 읽기가 그 영상의 외국어 자막을 맡은 순간(hs.on) — 그때 한 번 2초 멈칫.
+  // 그림을 읽을 수 없는 영상(다른 곳에서 온 영상·복제 방지)은 화면 자막 읽기부터 안 되므로 여기 오지 않는다. 자막 파일이 있는
+  // 영상은 대사와 시각을 미리 알아(dubTranslate 가 미리 옮긴다) 늦출 까닭이 없다.
+  const vdSrcs = new WeakMap(); // <video> → MediaElementAudioSourceNode — 영상마다 한 번만 만들 수 있다
+  let vdAc = null; // 모든 영상이 함께 쓰는 AudioContext(영상마다 만들면 틱톡처럼 넘기는 곳에서 개수 한도에 닿는다)
+  let vd = null; // { v, st, D, cv, g, src, delay, q: [{ bmp, t, mt }], cur, shownMt, paused, pauseAt, lag, ... }
+
+  const vdNow = (me) => performance.now() - me.lag - (me.paused ? performance.now() - me.pauseAt : 0);
+
+  function vdDelayNode(me) {
+    const d = vdAc.createDelay(me.D / 1000 + 1);
+    d.delayTime.value = me.D / 1000;
+    return d;
+  }
+
+  async function vdStart(st) {
+    const D = RC.video.hsDelayMs;
+    const v = st.v;
+    if (!(D > 0) || vd || st.vd || typeof v.requestVideoFrameCallback !== 'function' || typeof createImageBitmap !== 'function') return;
+    if (typeof AudioContext !== 'function') return;
+    st.vd = 'starting';
+    const later = () => {
+      if (st.vd === 'starting') st.vd = null;
+      st.vdNext = Date.now() + 3000;
+    };
+    // 이 페이지에서 사용자가 한 번도 누르지 않았으면 크롬이 소리 길(AudioContext)을 막아 둔다. 그 길로 영상 소리를 돌리면
+    // 영영 안 들린다 — 길이 열린 뒤에만 돌린다(그 전에는 3초마다 다시 본다).
+    try {
+      if (!vdAc) vdAc = new AudioContext();
+      if (vdAc.state !== 'running') await Promise.race([vdAc.resume(), new Promise((r) => setTimeout(r, 400))]);
+    } catch {
+      /* 아래에서 상태로 본다 */
+    }
+    if (!vdAc || vdAc.state !== 'running') return later();
+    if (hs !== st || vd || !v.isConnected) return later();
+    let src = vdSrcs.get(v);
+    try {
+      if (!src) {
+        src = vdAc.createMediaElementSource(v);
+        vdSrcs.set(v, src);
+      }
+      src.disconnect();
+    } catch {
+      st.vd = 'no'; // 사이트가 이미 Web Audio 로 돌린 영상 등 — 소리를 못 늦추면 그림도 늦추지 않는다
+      return;
+    }
+    const cv = markNoTranslate(document.createElement('canvas'));
+    cv.className = 'lzk-vdelay';
+    cv.style.cssText = 'position:absolute;display:block;pointer-events:none;background:#000;margin:0;padding:0;border:0;max-width:none;max-height:none;';
+    const me = { v, st, D, cv, g: cv.getContext('2d'), src, delay: null, q: [], cur: null, shownMt: null, paused: false, pauseAt: 0, lag: 0,
+      lastCap: -1e9, fit: 'contain', look: 0, dirty: true, rv: 0, raf: 0, off: [], ro: null, ending: 0 };
+    me.delay = vdDelayNode(me);
+    src.connect(me.delay);
+    me.delay.connect(vdAc.destination);
+    v.after(cv);
+    vd = me;
+    st.vd = me;
+    if (st.showing) dubShowSub(''); // 이제부터는 보이는 화면 시각에 맞춰
+    st.showing = false;
+    st.shown = null;
+    vdLook(me);
+    vdFreeze(me); // 2초를 모으는 동안 지금 그림 그대로(한 번 멈칫)
+    if (v.paused) vdPause(me, true);
+    const on = (target, type, fn) => {
+      target.addEventListener(type, fn);
+      me.off.push(() => target.removeEventListener(type, fn));
+    };
+    on(v, 'pause', () => !v.ended && vdPause(me, true)); // 끝날 때도 pause 가 온다 — 남은 2초는 마저 보여 준다
+    on(v, 'playing', () => vdPause(me, false));
+    on(v, 'seeking', () => vdSeek(me));
+    on(v, 'seeked', () => vdFreeze(me));
+    on(document, 'fullscreenchange', () => vdLook(me));
+    try {
+      me.ro = new ResizeObserver(() => vdLook(me));
+      me.ro.observe(v);
+    } catch {
+      /* 0.5초마다 다시 잰다 */
+    }
+    const cap = () => {
+      if (vd !== me) return;
+      me.rv = v.requestVideoFrameCallback(cap);
+      vdCapture(me);
+    };
+    me.rv = v.requestVideoFrameCallback(cap);
+    const draw = () => {
+      if (vd !== me) return;
+      me.raf = requestAnimationFrame(draw);
+      vdDraw(me);
+    };
+    me.raf = requestAnimationFrame(draw);
+    dubStatus();
+  }
+
+  function vdPause(me, p) {
+    if (vd !== me || me.paused === p) return;
+    if (p) {
+      me.paused = true;
+      me.pauseAt = performance.now();
+      vdAc.suspend().catch(() => {});
+    } else {
+      me.lag += performance.now() - me.pauseAt;
+      me.paused = false;
+      vdAc.resume().catch(() => {});
+    }
+  }
+
+  // 넘겼다: 모아 둔 그림과 소리(지연 줄)를 비우고 넘긴 자리부터 다시 2초를 모은다.
+  function vdSeek(me) {
+    if (vd !== me) return;
+    for (const f of me.q) f.bmp.close();
+    me.q = [];
+    try {
+      me.delay.disconnect();
+      me.src.disconnect();
+      me.delay = vdDelayNode(me);
+      me.src.connect(me.delay);
+      me.delay.connect(vdAc.destination);
+    } catch {
+      /* 소리 길이 닫혔다 — vdStop 이 거둔다 */
+    }
+    hsSeekTo(me.st, me.v.currentTime * 1000);
+  }
+
+  // 지금 <video> 의 그림을 그대로 그려 둔다(늦추기를 막 켰을 때·넘긴 뒤 2초를 모으는 동안).
+  function vdFreeze(me) {
+    if (vd !== me || me.v.readyState < 2) return;
+    vdPaint(me, me.v, me.v.videoWidth, me.v.videoHeight);
+    me.shownMt = me.v.currentTime * 1000;
+  }
+
+  // 그림 한 장 모으기(영상이 새 그림을 띄울 때마다, 1초에 30장까지). 크기는 보이는 크기까지만, 많아야 1600×900 만큼의 화소
+  // (2초 × 30장 — 1080p 를 그대로 모으면 0.5 GB 다).
+  function vdCapture(me) {
+    const v = me.v;
+    const t = vdNow(me);
+    if (t - me.lastCap < 30 || !v.videoWidth || !v.videoHeight) return;
+    me.lastCap = t;
+    const mt = v.currentTime * 1000;
+    const box = Math.max(1, me.cv.width * me.cv.height);
+    // 2초 = 그림 60장쯤을 들고 있다 — 한 장을 1280×720(3.7MB) 안으로(전체 화면 1080p 도 220MB 안쪽, 보통 크기면 그 절반 아래)
+    const k = Math.min(1, Math.sqrt(Math.min(1280 * 720, box) / (v.videoWidth * v.videoHeight)));
+    const w = Math.max(2, Math.round(v.videoWidth * k));
+    const h = Math.max(2, Math.round(v.videoHeight * k));
+    createImageBitmap(v, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' }).then(
+      (bmp) => {
+        if (vd !== me) return bmp.close();
+        me.q.push({ bmp, t, mt });
+        while (me.q.length > 240) me.q.shift().bmp.close();
+      },
+      () => {}
+    );
+  }
+
+  function vdDraw(me) {
+    const now = performance.now();
+    if (now - me.look > 500) vdLook(me);
+    const target = vdNow(me) - me.D;
+    let f = null;
+    while (me.q.length && me.q[0].t <= target) {
+      if (f) f.bmp.close();
+      f = me.q.shift();
+    }
+    if (f) {
+      if (me.cur) me.cur.bmp.close();
+      me.cur = f;
+      me.shownMt = f.mt;
+      me.dirty = true;
+    }
+    if (me.dirty && me.cur) vdPaint(me, me.cur.bmp, me.cur.bmp.width, me.cur.bmp.height);
+    if (me.st.vd === me && me.shownMt != null) hsRenderDelayed(me.st, me.shownMt);
+    if (me.ending && !me.q.length && now > me.ending) vdStop();
+  }
+
+  // canvas 를 영상과 같은 자리·크기·모양(object-fit·z-index·transform)으로. 사이트가 영상 둘레를 다시 그리면 다시 붙인다.
+  function vdLook(me) {
+    me.look = performance.now();
+    const { v, cv } = me;
+    if (!v.isConnected) return;
+    if (v.nextSibling !== cv) v.after(cv);
+    const cs = getComputedStyle(v);
+    const s = cv.style;
+    me.fit = cs.objectFit || 'contain';
+    s.zIndex = cs.zIndex && cs.zIndex !== 'auto' ? cs.zIndex : '';
+    s.borderRadius = cs.borderRadius;
+    s.visibility = cs.visibility;
+    let L;
+    let T;
+    if (cs.position === 'fixed') {
+      const r = v.getBoundingClientRect();
+      s.position = 'fixed';
+      s.transform = '';
+      L = r.left;
+      T = r.top;
+    } else {
+      s.position = 'absolute';
+      s.transform = cs.transform === 'none' ? '' : cs.transform;
+      s.transformOrigin = cs.transformOrigin;
+      L = v.offsetLeft;
+      T = v.offsetTop;
+    }
+    const W = v.offsetWidth;
+    const H = v.offsetHeight;
+    s.left = `${L}px`;
+    s.top = `${T}px`;
+    s.width = `${W}px`;
+    s.height = `${H}px`;
+    const dpr = window.devicePixelRatio || 1;
+    const pw = Math.max(1, Math.round(W * dpr));
+    const ph = Math.max(1, Math.round(H * dpr));
+    if (cv.width !== pw || cv.height !== ph) {
+      cv.width = pw;
+      cv.height = ph;
+      me.dirty = true;
+    }
+  }
+
+  function vdPaint(me, src, sw, sh) {
+    const { cv, g } = me;
+    const W = cv.width;
+    const H = cv.height;
+    me.dirty = false;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, H);
+    if (!sw || !sh) return;
+    if (me.fit === 'fill') return g.drawImage(src, 0, 0, W, H);
+    const k = me.fit === 'cover' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
+    const dw = sw * k;
+    const dh = sh * k;
+    g.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+
+  // soft: 끝난 영상이면 남은 2초를 마저 보여 주고 거둔다. 거두면 소리는 다시 곧바로(늦춤 없이) 나간다.
+  function vdStop(soft) {
+    const me = vd;
+    if (!me) return;
+    if (soft && me.v.ended) {
+      if (!me.ending) me.ending = performance.now() + me.D + 300;
+      return;
+    }
+    vd = null;
+    const st = me.st;
+    if (st.vd === me) st.vd = null;
+    if (st.showing) dubShowSub('');
+    st.showing = false;
+    st.shown = null;
+    cancelAnimationFrame(me.raf);
+    try {
+      me.v.cancelVideoFrameCallback(me.rv);
+    } catch {
+      /* 이미 없다 */
+    }
+    for (const f of me.off) f();
+    if (me.ro) me.ro.disconnect();
+    for (const f of me.q) f.bmp.close();
+    if (me.cur) me.cur.bmp.close();
+    me.q = [];
+    me.cv.remove();
+    try {
+      me.delay.disconnect();
+      me.src.disconnect();
+      me.src.connect(vdAc.destination);
+    } catch {
+      /* 소리 길이 이미 없다 */
+    }
+    if (vdAc.state !== 'running') vdAc.resume().catch(() => {});
+    dubStatus();
   }
 
   function videoDubInit() {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.37.9
+// @version      1.38.0
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -962,6 +962,7 @@
       subPrep: rcSubPrep(j.subPrep),
       koPrep: rcKoPrep(j.koPrep),
       koPost: rcKoPost(j.koPost),
+      receive: rcReceive(j.receive),
       report: rcReport(j.report),
       speech: rcSpeech(j.speech),
     };
@@ -1008,6 +1009,20 @@
       laugh: byLang(o.laugh, D.laugh, (w) => (typeof w === 'string' && w.length <= 12 && !/[\n<>]/.test(w) ? w : null)),
       backCheck: typeof o.backCheck === 'boolean' ? o.backCheck : D.backCheck,
     };
+  }
+
+  // 받는 말 표(1.38.0): { 내 언어: { 원문 언어: 용어집 저장소의 파일 } } — receiveOne 위 설명. 파일 이름은 글자·숫자·./_- 와 .txt 만.
+  function rcReceive(o) {
+    const out = {};
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+    for (const [to, m] of Object.entries(o)) {
+      if (!RC_LANG.test(to) || !m || typeof m !== 'object' || Array.isArray(m)) continue;
+      for (const [from, f] of Object.entries(m)) {
+        if (!RC_LANG.test(from) || typeof f !== 'string' || !/^[\w./-]{1,80}\.txt$/.test(f) || f.includes('..')) continue;
+        (out[to] = out[to] || {})[from] = f;
+      }
+    }
+    return out;
   }
 
   // '문제 알리기' 받는 곳. https 주소만, 칸 이름은 글자·숫자·.-_ 만. 주소가 틀리면 칸 전체를 기본값으로.
@@ -7054,6 +7069,7 @@
           GM_setValue(key, store);
           langGlossaryMaps.delete(file);
           phraseRevs.delete(file); // 문장 교차 표도 새 사본으로(phraseCross)
+          receiveMaps.delete(file); // 받는 말 표도(receiveOne)
         }
       } catch {
         if (!store) return null; // 처음인데 못 받았다 — 이번엔 구글 번역만
@@ -7270,18 +7286,59 @@
     if (tail && !/[!！…]$/.test(out)) out += tail[0].trim();
     return out;
   }
+  // 받는 말 표(1.38.0): 영화·영상에 자주 나오는 짧은 줄(どうも·ハイ·よし·もしもし？)을 사람 자막이 가장 많이 쓴 말로
+  // (고마워요·안녕·좋아·여보세요?). 문장 용어집은 '한국어 → 그 언어' 로 만든 것이라 거꾸로 읽으면 어긋나고(どうも → 아무래도
+  // 는 구글, こんにちは → 인사해 는 거꾸로 읽은 용어집), 구글은 혼자 선 짧은 말을 사전 꼴로 옮긴다(ハイ → 높은, 待て → 기다리다).
+  // 표는 용어집 저장소의 파일 하나('그 언어 줄=내 언어', config.json receive[내 언어][원문 언어]) — 언어 쌍을 더할 때 코드는 그대로.
+  // 키는 phraseNorm(대소문자·문장부호·띄어쓰기 무시)에 물음표 줄이면 '?' 를 붙여 따로 본다(こんにちは 와 こんにちは？ 는 다른 말).
+  const receiveMaps = new Map(); // 파일 → Promise<Map>
+  const receiveKey = (s) => {
+    const n = phraseNorm(s);
+    return n ? n + (/[?？؟]\s*$/.test(String(s)) ? '?' : '') : '';
+  };
+  function receiveMap(file) {
+    if (!receiveMaps.has(file)) {
+      const made = (async () => {
+        await langGlossaryMap(file); // 받기·1시간마다 새로 받기는 언어별 용어집과 같은 길
+        const store = await gmLazyGet(`langGlossary:${file}`, null);
+        const m = new Map();
+        for (const line of String((store && store.text) || '').split('\n')) {
+          const t = line.trim();
+          const i = t.indexOf('=');
+          if (!t || t.startsWith('#') || i <= 0) continue;
+          const k = receiveKey(t.slice(0, i)), v = t.slice(i + 1).trim();
+          if (k && v) m.set(k, v); // 아래 것이 이긴다
+        }
+        return m;
+      })().catch(() => new Map());
+      receiveMaps.set(file, made);
+    }
+    return receiveMaps.get(file);
+  }
+  async function receiveOne(text, file) {
+    const m = await receiveMap(file);
+    let out = m.get(receiveKey(text)) || '';
+    if (!out) return '';
+    const tail = /(?:[!！]+|…+|\.{3})\s*$/.exec(text); // 원문 끝의 느낌표·말줄임은 살린다
+    if (tail && !/[!！…?？]$/.test(out)) out += tail[0].trim();
+    return out;
+  }
   async function phraseMineNow(text, from) {
     const t = String(text || '').trim();
     const to = MY_KO ? 'ko' : MY2;
     const src = t && [...t].length <= PHRASE_MAX_LEN ? phraseLangOf(t, from) : null;
-    if (!src || !src.glossary || src.id === 'th' || src.id === to) return '';
-    const whole = await phraseOne(t, src, to);
+    if (!src || src.id === to) return '';
+    const rf = (RC.receive[to] || {})[src.id] || '';
+    const useGlossary = src.glossary && src.id !== 'th';
+    if (!rf && !useGlossary) return '';
+    const one = async (p) => (rf && (await receiveOne(p, rf))) || (useGlossary ? await phraseOne(p, src, to) : '');
+    const whole = await one(t);
     if (whole) return whole;
     const parts = t.split(/(?<=[.!?。！？؟])\s*/u).map((p) => p.trim()).filter((p) => /\p{L}/u.test(p));
     if (parts.length < 2 || parts.length > 4) return '';
     const outs = [];
     for (const p of parts) {
-      const o = await phraseOne(p, src, to);
+      const o = await one(p);
       if (!o) return '';
       outs.push(o);
     }

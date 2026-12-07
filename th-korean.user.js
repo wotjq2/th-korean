@@ -9627,6 +9627,8 @@
 
   // 이 영상의 자막 자리를 우리 자막이 쓰고 있는가 — 자막을 못 받은 것(failed)은 실시간 자막에 내준다.
   const dubOwns = (v) => !!(dub && !dub.failed && dub.video === v);
+  // 자막 파일 쪽이 이 영상을 맡을 수도 있는가 — 받는 중이어도 사람이 만든 자막이 없다고 이미 알면(유튜브 자막 목록이 자동 자막뿐·없음) 아니다
+  const dubMayOwn = (v) => dubOwns(v) && !(dub.tracks && !dub.tracks.some((t) => !t.includes(':')));
 
   function liveSetState(state) {
     if (state === liveState) return;
@@ -9887,6 +9889,7 @@
     const used = new Set();
     const main = hsLineBox(w, h, lum, ok, ink, lines, bi, used, weak);
     if (!main) return null;
+    main.weak = weak; // 한두 글자 줄 찾기로 찾은 줄
     // 위·아래에 따로 선 다른 자막 줄(중국 드라마의 '중국어 줄 + 아래 영어 줄' — 두 줄은 따로 나왔다 따로 사라진다). 어느 줄을
     // 읽을지는 hsTick 이 고른다: 획이 가장 많은 줄만 보면 두 줄이 장면마다 번갈아 뽑혀 같은 줄을 두 번 보지 못했다
     // (사용자 2026-11-20 M_rR7v-_wNc — 60초에 번역이 4초만 보였다).
@@ -10025,7 +10028,8 @@
   }
 
   // 영상 아래쪽 띠를 떠서 자막 줄을 찾는다. 다른 곳에서 온 영상(그림을 읽을 수 없음)은 SecurityError 를 던진다.
-  function hsGrab(v) {
+  // short: 한두 글자 줄도 찾는다(hsFind) — 기본은 2초 늦춰 보여 주는 영상만
+  function hsGrab(v, short = !!(hs && hs.v === v && hs.vd && typeof hs.vd === 'object')) {
     const vw = v.videoWidth;
     const vh = v.videoHeight;
     if (!vw || !vh) return null;
@@ -10042,7 +10046,7 @@
       hsCv.height = h;
     }
     hsG.drawImage(v, 0, top, vw, vh - top, 0, 0, w, h);
-    const f = hsFind(hsG.getImageData(0, 0, w, h).data, w, h, !!(hs && hs.v === v && hs.vd && typeof hs.vd === 'object'));
+    const f = hsFind(hsG.getImageData(0, 0, w, h).data, w, h, short);
     if (!f) return null;
     const put = (g) => ({ ...g, k, top, vw, vh, above: (top + g.y / k) / vh });
     return { ...put(f), alts: (f.alts || []).map(put) };
@@ -10292,6 +10296,8 @@
         }
         st.read = { ...f, text: j.text, ko, good };
         st.busy = false;
+        // 늦추기를 켜기 전에 읽기 시작한 줄(자막 같은 줄이 처음 보인 순간 늦추기를 켠다) — 그새 줄 목록에 적힌 같은 줄에 붙인다
+        if (!seg && st.vd && typeof st.vd === 'object' && st.seg && !st.seg.read && (hsSame(st.seg.f, f) || hsSame(st.seg.last, f))) seg = st.seg;
         if (seg) {
           // 같은 줄(이 토막의 앞 읽기, 이어 붙은 앞 토막)을 조금 다르게 읽었으면 앞 번역 그대로 — 줄 가운데서 번역이 바뀌지 않게
           const p = st.vd && typeof st.vd === 'object' && good ? hsPrevPart(st, seg) : null;
@@ -10395,10 +10401,22 @@
     if (++st.ticks > 120000 / RC.video.hsEveryMs && !st.hits && st.ticks % 8) return;
     let f = null;
     try {
-      f = hsGrab(v);
+      f = hsGrab(v, true);
     } catch {
       st.tainted = true; // 다른 곳에서 온 영상 — 그림을 읽을 수 없다
       return;
+    }
+    if (f && f.weak && !late) {
+      // 한두 글자 줄(老板·走)은 늦춘 화면에서만 읽는다 — 늦추기 전이면 두 번 이어 보일 때 늦추기만 켠다(영상 첫 줄이
+      // 짧으면 보통 찾기로는 못 찾아, 다음 긴 줄을 읽고서야 늦춰 첫 줄 번역을 못 띄웠다 — 사용자 2026-12-08)
+      if (!hsSame(f, st.weakCand)) {
+        st.weakSeen = 0;
+        st.weakAt = v.currentTime * 1000;
+      }
+      st.weakSeen++;
+      st.weakCand = f;
+      if (st.weakSeen >= 2 && !st.vd && !dubMayOwn(v) && Date.now() > (st.vdNext || 0)) vdStart(st);
+      f = null;
     }
     if (!f) {
       // 한 번 못 찾은 것은 넘긴다(장면 바뀜·흔들림) — 두 번 이어 없으면 자막이 사라진 것
@@ -10430,8 +10448,13 @@
     else {
       st.cand = f;
       st.same = 1;
+      st.candAt = v.currentTime * 1000;
     }
     if (late) hsTrack(st, f);
+    // 자막 같은 줄이 두 번 이어 보이면(읽기 전에) 바로 늦추기를 켠다. 외국어 자막을 두 줄 읽은 뒤(hs.on) 켜면 그동안 지나간
+    // 영상 첫머리의 짧은 줄(老板 같은 두 글자)은 번역을 못 띄웠다(사용자 2026-12-08: 박힌 말이 처음에만 번역 안 됨). 띄우기는
+    // 여전히 hs.on 뒤 — 늦춘 2초 안이라 첫 줄도 제때 뜬다. 사람이 만든 자막 파일이 있을 수 있는 영상(받는 중)은 그쪽이 맡을 수 있어 hs.on 까지 기다린다.
+    if (!st.vd && st.same >= 2 && !dubMayOwn(v) && Date.now() > (st.vdNext || 0)) vdStart(st);
     // 늦추는 중에는 줄마다 한 번: 이미 읽었거나 읽는 줄은 다시 안 읽는다(다른 줄을 읽어 st.read 가 바뀌어도)
     const done = late && st.seg && (st.seg.reading || (st.seg.read && st.seg.read.good));
     if (st.same >= 2 && !st.busy && !done && !(st.read && hsSame(f, st.read))) hsRead(st, f, late ? st.seg : null);
@@ -10465,7 +10488,9 @@
       return;
     }
     if (seg) close(seg);
-    seg = { f, last: f, a: Math.max(0, t - half), b: t, n: 1, read: null, crop: null, reading: false, closed: false };
+    // 늦추기를 켜기 전부터 보이던 첫 줄은 처음 본 때부터(짧은 줄을 더 두는 시간을 그때부터 잰다)
+    const early = !tl.length && [[st.cand, st.candAt], [st.weakCand, st.weakAt]].find(([g, at]) => g && at < t && hsSame(f, g));
+    seg = { f, last: f, a: Math.max(0, (early ? early[1] : t) - half), b: t, n: 1, read: null, crop: null, reading: false, closed: false };
     if (st.read && hsSame(f, st.read)) seg.read = st.read; // 방금 읽은 그 줄(늦추기를 막 켰을 때)
     else {
       try {
@@ -10553,7 +10578,7 @@
       a0 = p.a;
       q = p;
     }
-    if (r && r.good && r.ko) {
+    if (st.on && r && r.good && r.ko) {
       const V = RC.video;
       let next = null;
       for (let j = i + 1; j < tl.length && !next; j++) if (!(tl[j].read && !tl[j].read.good)) next = tl[j];
@@ -10582,7 +10607,8 @@
   // <canvas> 를 덮어 2초 전 화면을 그린다 — 사이트의 단추·막대는 그 위에 그대로, 누르기는 canvas 를 지나 플레이어로.
   // 소리는 Web Audio 로 돌려 2초 늦춘다. 크롬은 사이트의 소리 크기·음소거를 그 앞에서 먹인다(2026-12-07 잼: 0.25 → 0.25배,
   // 음소거 → 0). 멈추면 그림·소리를 그 자리에서 함께 멈추고(AudioContext suspend), 넘기면(seek) 2초를 다시 모은다(그동안
-  // 넘긴 자리 그림). 켜는 때: 화면 자막 읽기가 그 영상의 외국어 자막을 맡은 순간(hs.on) — 그때 한 번 2초 멈칫.
+  // 넘긴 자리 그림). 켜는 때: 자막 같은 줄이 처음 두 번 이어 보인 순간(읽기 전 — 첫 줄도 놓치지 않게, 2026-12-08), 자막 파일이
+  // 있는 영상은 화면 자막 읽기가 외국어 자막을 맡은 순간(hs.on) — 그때 한 번 2초 멈칫. 번역을 띄우는 것은 hs.on 뒤.
   // 그림을 읽을 수 없는 영상(다른 곳에서 온 영상·복제 방지)은 화면 자막 읽기부터 안 되므로 여기 오지 않는다. 자막 파일이 있는
   // 영상은 대사와 시각을 미리 알아(dubTranslate 가 미리 옮긴다) 늦출 까닭이 없다.
   const vdSrcs = new WeakMap(); // <video> → MediaElementAudioSourceNode — 영상마다 한 번만 만들 수 있다

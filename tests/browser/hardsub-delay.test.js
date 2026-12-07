@@ -22,12 +22,12 @@ const LINES = [
   [9000, 11000, '明天见，路上小心'],
 ];
 
-const page = () => `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>测试剧 第1集</title></head>
+const pageOf = (lines) => () => `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>测试剧 第1集</title></head>
 <body style="margin:0;background:#222"><div id="player" style="position:relative;width:960px;height:540px;margin:20px">
 <video id="v" muted playsinline style="width:960px;height:540px;background:#000;display:block"></video></div>
 <button id="go" style="font-size:20px;margin:20px">play</button>
 <script>
-const LINES = ${JSON.stringify(LINES)};
+const LINES = ${JSON.stringify(lines)};
 const VW = 1280, VH = 720;
 const c = document.createElement('canvas'); c.width = VW; c.height = VH; const g = c.getContext('2d');
 let t0 = 0, cur = null;
@@ -59,6 +59,8 @@ window.hueOf = (el) => { const k = document.createElement('canvas'); k.width = 8
   const [r, gg, b] = x.getImageData(1, 1, 1, 1).data; const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b); if (mx === mn) return -1;
   let h = mx === r ? (gg - b) / (mx - mn) : mx === gg ? 2 + (b - r) / (mx - mn) : 4 + (r - gg) / (mx - mn); h *= 60; return (h + 360) % 360; };
 </script></body></html>`;
+
+const page = pageOf(LINES);
 
 describe('화면 자막 영상 2초 늦춰 보여 주기', () => {
   let S;
@@ -131,6 +133,51 @@ describe('화면 자막 영상 2초 늦춰 보여 주기', () => {
     await sleep(800);
     const c = await t.ev(`hueOf(document.querySelector('canvas.lzk-vdelay'))`);
     assert.ok(Math.abs(c - b) > 3, '다시 틀면 이어서 움직인다');
+  });
+
+  test('확장 오류 없음', async () => {
+    assert.deepEqual(t.errors(), []);
+  });
+});
+
+// 2026-12-08 사용자: 박힌 말 번역이 영상 첫머리에서만 가끔 안 됨. 늦추기를 외국어 자막을 두 줄 읽은 뒤(hs.on) 켜서, 그 전에
+// 지나간 첫 짧은 줄(두 글자 — 한 줄만으로는 자막이라고 믿지 않는다)은 번역을 못 띄웠다 → 자막 같은 줄이 처음 보이면 바로 늦춘다.
+const FIRST = [
+  [800, 2000, '老板'],
+  [2400, 4400, '你这是打算去哪儿'],
+  [4800, 6800, '我们明天再说吧'],
+];
+
+describe('영상 첫머리의 짧은 줄도 띄운다', () => {
+  let S;
+  let t;
+  before(async () => {
+    S = await open({ pages: { 'drama.example.com': pageOf(FIRST) }, glossary: '', prelude: path.join(__dirname, 'lib/fake-helper.js') });
+    await S.setMyLang('ko');
+    await S.setStore({ 'gm:remoteConfig': { text: fs.readFileSync(path.join(__dirname, '../../config.json'), 'utf8'), at: Date.now() } });
+    t = await S.chrome.tab();
+    await t.go('https://drama.example.com/ep2');
+    await t.click('#go');
+  });
+  after(async () => S && S.close());
+
+  test("첫 줄 '老板' 의 번역이 늦춘 화면에서 그 줄이 보이는 동안 뜨고, 그 줄이 사라질 때 내린다", T, async () => {
+    await t.until(`__log.length >= 6`, 20000, '자막 줄 모두 지나감');
+    await sleep(D + 1500);
+    const log = await t.ev('__log');
+    const ours = await t.ev('__ours');
+    const report = JSON.stringify({ log, ours });
+    const on = ours.find((x) => x.text.includes('老板'));
+    assert.ok(on, `'老板' 번역을 띄웠다 ${report}`);
+    const gone = log[log.findIndex((x) => x.text === '老板') + 1];
+    assert.ok(on.at < gone.at + D - 200, `늦춘 화면에서 줄이 사라지기 전에 떴다(${Math.round(on.at)} < ${Math.round(gone.at + D)}) ${report}`);
+    const off = ours[ours.indexOf(on) + 1];
+    // 원래 줄이 사라진 순간(늦춘 화면)에 내린다 — 다만 짧은 줄은 읽을 시간(1.2초 + 글자 수 × 0.06초)까지는 둔다
+    const keep = Math.min(3000, 1200 + 60 * on.text.length);
+    const first = log.find((x) => x.text === '老板').at;
+    const want = Math.max(gone.at, first + keep) + D;
+    assert.ok(off && off.at > gone.at + D - 400 && off.at < want + 400, `'老板' 을 ${off && Math.round(off.at)} 에 내림(기대 ${Math.round(gone.at + D)}~${Math.round(want)}) ${report}`);
+    assert.ok(ours.some((x) => x.text.includes('你这是打算去哪儿')), `둘째 줄 ${report}`);
   });
 
   test('확장 오류 없음', async () => {

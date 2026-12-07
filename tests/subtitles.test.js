@@ -329,3 +329,43 @@ test('자막 파일: 곧 나올 문장은 작게 먼저(첫 자막이 늦지 않
   const back = firsts.findIndex((t) => t < 597000);
   assert.ok(back > 0 && firsts.slice(0, back).every((t) => t >= 597000));
 });
+
+// 1.38.2 2초 늦춘 화면(박힌 자막): 진짜 영상(유튜브 중국 단막극)에서 자막 상자가 장면마다 흔들려 한 줄이 토막 2~4개로 갈렸다.
+// 아직 못 읽은 토막에서 번역이 꺼졌다 켜지고, 한 번 스친 엉뚱한 무늬('同')가 줄을 끊고, 같은 줄을 조금 다르게 읽어 번역이 바뀌었다.
+test('늦춘 화면: 토막 난 한 줄은 끊기지 않고, 엉뚱한 무늬는 없던 것으로, 같은 줄을 조금 다르게 읽으면 같은 줄로', () => {
+  const s = load();
+  s.peek('(f) => { hsShow = f; }')((st, r) => {
+    st.showing = true;
+    st.shown = r;
+  });
+  s.peek('(f) => { dubShowSub = f; }')(() => {});
+  const render = s.peek('hsRenderDelayed');
+  const f = (x, w, ct = 27) => ({ x, w, ct, y: 0, sig: [] });
+  const A = { ...f(10, 168), text: '三十六塊錢都拿不出來', ko: '36위안도 못 벌어요.', good: true }; // 읽은 것 = 그 줄 상자 + 글
+  const B = { ...f(15, 153), text: '我現在身上確實沒錢', ko: '나 이제 진짜 돈 하나도 없어', good: true };
+  const tl = [
+    { f: f(10, 168), a: 4274, b: 4651, n: 2, read: A, closed: true },
+    { f: f(16, 181), a: 4776, b: 4901, n: 1, read: null, reading: true, closed: true }, // 아직 읽는 중
+    { f: f(66, 83, 3), a: 5027, b: 5152, n: 1, read: { text: '同', ko: '', good: false }, closed: true }, // 한 번 스친 엉뚱한 무늬
+    { f: f(12, 170), a: 5275, b: 5400, n: 1, read: null, closed: true }, // 방금 읽은 줄과 같아(hsSame) 다시 읽지 않은 토막
+    { f: f(15, 153), a: 7400, b: 8300, n: 3, read: B, closed: true },
+    // 앞 읽기가 길어(1.9초) 못 읽고 지나간 다른 줄 — B 의 번역을 달면 안 된다
+    { f: f(43, 117), a: 8425, b: 9300, n: 4, read: null, closed: true },
+  ];
+  const st = { tl, showing: false, shown: null };
+  const seen = [];
+  for (let tm = 4300; tm <= 9400; tm += 50) {
+    render(st, tm);
+    const k = st.showing ? st.shown.ko : '';
+    if (!seen.length || seen[seen.length - 1][0] !== k) seen.push([k, tm]);
+  }
+  // A 는 마지막 토막이 사라진(5400) 뒤, 첫 토막(4274)부터 잰 읽을 시간(1.2초 + 글자 수 × 0.06초)이 지나면 내린다 — 마지막 토막부터 재면 7135
+  assert.deepEqual(seen.map((x) => x[0]), [A.ko, '', B.ko, '']);
+  assert.ok(seen[3][1] <= 8450, `B 를 ${seen[3][1]} 에 내림(다른 줄은 8425)`);
+  assert.ok(seen[1][1] > 5400 && seen[1][1] <= 6200, JSON.stringify(seen));
+  const close = s.peek('hsTextClose');
+  assert.equal(close('賓在沒地方去', '實在沒地方去'), true);
+  assert.equal(close('三十六塊錢都拿不出來', '三十六塊錢都拿不出來，一'), true);
+  assert.equal(close('我不知道', '我知道了'), false);
+  assert.equal(close('好', '走'), false);
+});

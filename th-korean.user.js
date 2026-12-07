@@ -10293,7 +10293,10 @@
         st.read = { ...f, text: j.text, ko, good };
         st.busy = false;
         if (seg) {
-          seg.read = st.read;
+          // 같은 줄(이 토막의 앞 읽기, 이어 붙은 앞 토막)을 조금 다르게 읽었으면 앞 번역 그대로 — 줄 가운데서 번역이 바뀌지 않게
+          const p = st.vd && typeof st.vd === 'object' && good ? hsPrevPart(st, seg) : null;
+          const keep = [seg.read, p && p.read].find((x) => x && x.good && hsTextClose(x.text, j.text));
+          seg.read = (good && keep) || (!good && seg.read && seg.read.good && seg.read) || st.read; // 잘 읽은 줄을 못 읽은 것으로 덮지 않는다
           seg.reading = false;
           seg.crop = null;
         }
@@ -10429,7 +10432,9 @@
       st.same = 1;
     }
     if (late) hsTrack(st, f);
-    if (st.same >= 2 && !st.busy && !(st.read && hsSame(f, st.read))) hsRead(st, f, late ? st.seg : null);
+    // 늦추는 중에는 줄마다 한 번: 이미 읽었거나 읽는 줄은 다시 안 읽는다(다른 줄을 읽어 st.read 가 바뀌어도)
+    const done = late && st.seg && (st.seg.reading || (st.seg.read && st.seg.read.good));
+    if (st.same >= 2 && !st.busy && !done && !(st.read && hsSame(f, st.read))) hsRead(st, f, late ? st.seg : null);
     hsRender();
   }
 
@@ -10443,7 +10448,7 @@
     let seg = st.seg;
     const close = (s) => {
       s.closed = true;
-      if (!s.read && !s.reading && s.n < 2 && s.crop) (st.wait || (st.wait = [])).push(s);
+      if (!s.read && !s.reading && s.crop && !(st.read && (hsSame(s.f, st.read) || hsSame(s.last, st.read)))) (st.wait || (st.wait = [])).push(s);
       else s.crop = null;
     };
     if (!f) {
@@ -10453,13 +10458,14 @@
       }
       return;
     }
-    if (seg && hsSame(f, seg.f)) {
+    if (seg && (hsSame(f, seg.f) || hsSame(f, seg.last))) {
       seg.b = t;
       seg.n++;
+      seg.last = f;
       return;
     }
     if (seg) close(seg);
-    seg = { f, a: Math.max(0, t - half), b: t, n: 1, read: null, crop: null, reading: false, closed: false };
+    seg = { f, last: f, a: Math.max(0, t - half), b: t, n: 1, read: null, crop: null, reading: false, closed: false };
     if (st.read && hsSame(f, st.read)) seg.read = st.read; // 방금 읽은 그 줄(늦추기를 막 켰을 때)
     else {
       try {
@@ -10484,25 +10490,83 @@
     st.same = 0;
   }
 
+  // 한 줄이 토막 난 것 잇기. 진짜 영상(2026-12-07 유튜브 중국 단막극 tGDAjjTcD4c)에서는 자막 상자가 장면마다 몇 화소씩
+  // 흔들려(배경이 글자 둘레에 붙었다 떨어졌다) 한 줄이 0.1~0.6초짜리 토막 2~4개로 갈렸다 — 아직 못 읽은 토막에서 번역이 꺼졌다
+  // 켜지고, 같은 줄을 토막마다 조금 다르게 읽어(賓在/實在, 끝에 '一') 번역이 바뀌었다. 한 번 스친 엉뚱한 무늬('同' 으로 읽힘)는
+  // 그 사이에 끼어 줄을 끊었다.
+  const hsBand = (s) => (s.f.ct != null ? s.f.ct : s.f.y);
+  const hsJunk = (s) => s.read && !s.read.good && s.n < 2;
+  // q 바로 앞에 이어 붙은(빈틈 3틱 이하) 같은 띠의 줄
+  const hsLinked = (p, q) => q.a - p.b <= RC.video.hsEveryMs * 3 && Math.abs(hsBand(p) - hsBand(q)) <= 4;
+  // 상자가 가깝다(가운데 10%, 폭 25% 안) — 한 줄의 흔들린 토막
+  const hsNear = (a, b) => Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) <= Math.max(10, b.w * 0.1) && Math.abs(a.w - b.w) <= Math.max(10, b.w * 0.25);
+  // 그렇게 이어 붙은 줄들을 거슬러 처음 만나는 읽은 줄(읽는 중·못 읽은 토막은 지난다)
+  function hsPrevPart(st, seg) {
+    const tl = st.tl || [];
+    let q = seg;
+    for (let j = tl.lastIndexOf(seg) - 1; j >= 0; j--) {
+      const p = tl[j];
+      if (hsJunk(p)) continue;
+      if (!hsLinked(p, q)) return null;
+      if (p.read) return p;
+      q = p;
+    }
+    return null;
+  }
+
+  // 같은 줄을 조금 다르게 읽은 것: 4글자 넘는 줄에서 고친 글자(편집 거리)가 긴 쪽의 40% 이하. '我不知道/我知道了' 는 50% 라 다른 줄.
+  function hsTextClose(a, b) {
+    const x = String(a).replace(/[\s\p{P}]/gu, '');
+    const y = String(b).replace(/[\s\p{P}]/gu, '');
+    const n = Math.max(x.length, y.length);
+    if (n < 4) return x === y;
+    let row = Array.from({ length: y.length + 1 }, (_, k) => k);
+    for (let i = 1; i <= x.length; i++) {
+      const nx = [i];
+      for (let k = 1; k <= y.length; k++) nx[k] = Math.min(row[k] + 1, nx[k - 1] + 1, row[k - 1] + (x[i - 1] === y[k - 1] ? 0 : 1));
+      row = nx;
+    }
+    return row[y.length] <= n * 0.4;
+  }
+
   // 보이는 화면(2초 전)의 시각에 맞는 줄의 번역을 띄운다: 원래 자막이 나타나는 순간 나타나고 사라지는 순간 내린다.
-  // 아주 짧은 줄(한 글자)은 다음 줄이 나오기 전까지 읽을 만큼(hsShowMs + 글자 수 × hsShowCharMs) 둔다.
+  // 아주 짧은 줄(한 글자)은 다음 줄이 나오기 전까지 읽을 만큼(hsShowMs + 글자 수 × hsShowCharMs) 둔다 — 토막 난 줄은 첫 토막부터 잰다.
   function hsRenderDelayed(st, tm) {
     const tl = st.tl || [];
     let i = tl.length - 1;
-    while (i >= 0 && tl[i].a > tm) i--;
+    while (i >= 0 && (tl[i].a > tm || hsJunk(tl[i]))) i--;
     let on = null;
     const seg = i >= 0 ? tl[i] : null;
-    const r = seg && seg.read;
+    let r = seg && seg.read;
+    let a0 = seg ? seg.a : 0;
+    // 아직 못 읽은 토막이면 이어 붙은 앞 줄의 번역 — 그 줄과 같은 줄(hsSame: 같은 줄이라 다시 읽지 않은 것)이거나 읽는 중인
+    // (또는 읽으려고 잘라 둔) 가까운 상자일 때만(진짜 영상에서 앞 읽기가 1.9초 걸리는 동안 나온 다른 줄이 앞 번역을 달고 나올 뻔했다). 같은 번역의
+    // 토막들은 첫 토막까지 거슬러 그때부터 읽을 시간을 잰다.
+    for (let j = i - 1, q = seg; seg && j >= 0; j--) {
+      const p = tl[j];
+      if (hsJunk(p)) continue;
+      if (!hsLinked(p, q) || (p.read && r && p.read !== r)) break;
+      if (!r && p.read) {
+        if (!(hsSame(seg.f, p.read) || hsSame(seg.last || seg.f, p.read) || ((seg.reading || seg.crop) && hsNear(seg.f, p.read)))) break;
+        r = p.read;
+      }
+      a0 = p.a;
+      q = p;
+    }
     if (r && r.good && r.ko) {
       const V = RC.video;
       let next = null;
       for (let j = i + 1; j < tl.length && !next; j++) if (!(tl[j].read && !tl[j].read.good)) next = tl[j];
       const keep = Math.min(V.hsShowMaxMs, V.hsShowMs + V.hsShowCharMs * r.ko.length);
-      const end = seg.closed ? Math.max(seg.b + V.hsEveryMs / 2, seg.a + keep) : Infinity;
+      const end = seg.closed ? Math.max(seg.b + V.hsEveryMs / 2, a0 + keep) : Infinity;
       if (tm < (next ? Math.min(end, next.a) : end)) on = r;
     }
     if (on) {
-      if (!st.showing || st.shown !== on) hsShow(st, on);
+      const now = Date.now();
+      if (!st.showing || st.shown !== on || (dubSubEl && dubSubEl.hidden) || now - (st.placedAt || 0) > 250) {
+        hsShow(st, on);
+        st.placedAt = now;
+      }
     } else if (st.showing) {
       dubShowSub('');
       st.showing = false;

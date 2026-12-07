@@ -124,6 +124,42 @@ test('config.json: 중국 드라마 관용구·호칭을 구글이 아는 말로
   }
 });
 
+test('config.json: 중국 영화 자막의 한두 글자 줄·군대 말·관용구를 구글이 아는 말로, 긴 줄은 그대로(2026-12-07)', () => {
+  const cfg = require('../config.json');
+  const sub = load({ config: cfg }).peek('subPrep');
+  // 유튜브 6WH6pVFQy44(중국 영화, 번체 자막) — 구글이 한 글자 줄을 사전 낱말로 옮겼다(30개 언어 모두 같은 실수)
+  assert.equal(sub('走', 'zh-TW'), '走吧'); // 걷다 · Walk → 가자 · Let's go
+  assert.equal(sub('走了', 'zh-TW'), '走吧'); // 다 쓴 · Gone
+  assert.equal(sub('走走走走', 'zh-TW'), '走吧，走吧'); // 도보 도보 도보
+  assert.equal(sub('好', 'zh-TW'), '好的'); // 좋은 · good → 좋아요 · OK
+  assert.equal(sub('對', 'zh-TW'), '對啊'); // 오른쪽 · right
+  assert.equal(sub('对', 'zh-CN'), '对啊');
+  assert.equal(sub('快', 'zh-TW'), '快點'); // 빠른 → 서둘러요
+  assert.equal(sub('給', 'zh-TW'), '拿去吧'); // 주다 → 가져가
+  assert.equal(sub('衝', 'zh-TW'), '衝啊！'); // 서두르다 → 가!
+  assert.equal(sub('上', 'zh-TW'), '衝啊！'); // 우수한 · superior
+  assert.equal(sub('注意', 'zh-TW'), '小心點'); // 알아채다 · Notice → 조심하세요
+  assert.equal(sub('臥倒', 'zh-TW'), '趴到地上'); // 누워서 · Lying down → 땅바닥에 엎드려
+  assert.equal(sub('明確', 'zh-TW'), '明白了'); // 분명한 · clear → 이해했다 · Understood
+  assert.equal(sub('等等', 'zh-TW'), '等一下'); // 등. · etc.
+  assert.equal(sub('請講', 'zh-TW'), '請說'); // 말하기 · Speaking
+  assert.equal(sub('到，到', 'zh-TW'), '我在'); // 점호 '여기 있습니다'(오세요, 오세요 · Come, come)
+  assert.equal(sub('來了，來了', 'zh-TW'), '我來了'); // 온다, 온다
+  assert.equal(sub('怎麼辦', 'zh-TW'), '那怎麼辦'); // 무엇을 해야할지 → 어떻게 해야 하나요?
+  // 관용구
+  assert.equal(sub('不用客氣，一點心意', 'zh-TW'), '不用客氣，一點小禮物'); // 몇 가지 생각 → 작은 선물
+  assert.equal(sub('一看就是練家子', 'zh-TW'), '一看就是練武的人'); // 리안지아지(Lian Jiazi)
+  assert.equal(sub('這些人素質太差了', 'zh-TW'), '這些人太沒禮貌了'); // 품질이 너무 낮습니다 → 너무 무례해요
+  assert.equal(sub('我今天非收拾你不可', 'zh-TW'), '我今天非教訓你不可'); // 상대해야 해요 → 한 수 가르쳐야 해
+  assert.equal(sub('那些女的到底什麼路子', 'zh-TW'), '那些女的到底什麼來頭');
+  assert.equal(sub('進行地毯式地搜查', 'zh-TW'), '進行全面搜查'); // 카펫 검색
+  assert.equal(sub('應該是自製的', 'zh-TW'), '可能是自製的'); // 집에서 만들어야지 → 아마 집에서 만든 것
+  // 그 말이 든 긴 줄·다른 뜻은 그대로
+  for (const s of ['走路去', '好的', '好久不見', '快樂', '對不起', '來了', '算了吧', '等等我', '注意安全', '收拾你的東西', '他身體素質很差', '上班', '給我', '明白了嗎']) {
+    assert.equal(sub(s, 'zh-TW'), s, s);
+  }
+});
+
 // ytSpokenFrom(자막 목록, 영상 정보, 변형 목록) → 말 언어. 내 언어면 YT_MY 를 돌려준다(그러면 번역 자막을 안 띄운다).
 const spoken = (myLang) => load({ myLang }).peek('ytSpokenFrom');
 

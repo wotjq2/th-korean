@@ -82,18 +82,15 @@
       /* 엿보기만 한다 — 유쿠 동작은 그대로 */
     }
   }
-  const N = window.Node && window.Node.prototype;
-  if (N) {
-    const append = N.appendChild;
-    const insert = N.insertBefore;
-    N.appendChild = function (child) {
-      watchScript(child);
-      return append.call(this, child);
-    };
-    N.insertBefore = function (child, ref) {
-      watchScript(child);
-      return insert.call(this, child, ref);
-    };
+  // 붙는 <script> 는 MutationObserver 로 본다 — 붙인 바로 뒤(마이크로태스크)라 답(네트워크)이 오기 전에 콜백을 감싼다.
+  // 예전에는 appendChild·insertBefore 를 바꿔 끼워 페이지의 모든 DOM 붙이기가 우리 함수를 지났고, 그 안에서 난 페이지 오류도
+  // 스택에 우리 파일이 찍혀 우리 오류로 보였다(아래 fetch 와 같은 까닭, 2026-12-08).
+  try {
+    new MutationObserver((list) => {
+      for (const m of list) for (const n of m.addedNodes) if (n && n.nodeName === 'SCRIPT') watchScript(n);
+    }).observe(document, { childList: true, subtree: true });
+  } catch {
+    /* 엿보기만 한다 */
   }
 
   // 유쿠 플레이어가 지금 띄우려고 받는 자막 파일(언어를 바꾸면 새로 받는다) — 같은 내 언어 자막을 겹쳐 띄우지 않으려고.
@@ -106,34 +103,18 @@
     }
   };
 
-  // fetch·XMLHttpRequest 로 받는 경우(JSON) — youku.com 국내판 등
-  const origFetch = window.fetch;
-  if (typeof origFetch === 'function') {
-    window.fetch = function (...args) {
-      const p = origFetch.apply(this, args);
-      // 페이지가 보내기만 하고 결과를 버리는 요청(통계 등)이 막혀 실패하면, 크롬은 그 실패를 이 줄(우리 파일)의 '처리 안 된
-      // 오류(Uncaught (in promise) TypeError: Failed to fetch)' 로 적는다 — 사용자가 유쿠에서 우리 오류로 봤다(2026-12-08).
-      // 원래 답은 그대로 돌려주고 실패만 여기서도 받아 둔다(페이지가 이어 붙인 .then·await 의 실패는 그대로 페이지에 간다).
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-      try {
-        const a = args[0];
-        const url = String((a && a.url) || a || '');
-        if (ASS.test(url)) showing(url);
-        if (UPS.test(url)) {
-          p.then((r) => {
-            try {
-              if (r && r.ok) r.clone().text().then(parseText, () => {});
-            } catch {
-              /* 이미 읽힌 답 */
-            }
-          }, () => {});
-        }
-      } catch {
-        /* 엿보기만 한다 */
-      }
-      return p;
-    };
+  // fetch 는 감싸지 않는다(2026-12-08): youku.com 은 재생 정보를 JSONP(<script>)로 받고, fetch 로는 영상 조각(m3u8·mp4)·광고를
+  // 받는다. 감싸 두면 넘기기(seek) 때 유쿠가 끊은 조각 요청의 실패를 페이지가 받지 않을 때마다 크롬이 그 오류를 우리 파일
+  // (yk-main.js 의 fetch 줄)에 적어, 사용자가 확장 오류로 봤다 — 실패를 받아 두어도 페이지가 이어 붙인 .then 쪽 실패는 못 막는다.
+  // 플레이어가 받는 자막 파일은 받기가 끝난 기록(PerformanceObserver — 감싸기 없음)으로 안다.
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (ASS.test(e.name)) showing(e.name);
+    }).observe({ type: 'resource', buffered: true });
+  } catch {
+    /* 엿보기만 한다 */
   }
+  // XMLHttpRequest 로 재생 정보(JSON)를 받는 경우(유쿠 판에 따라) — 실패는 이벤트라 '처리 안 된 오류' 가 생기지 않는다
   const X = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
   if (X) {
     const open = X.open;
@@ -141,7 +122,6 @@
     X.open = function (method, url, ...rest) {
       try {
         this.__lzkYk = UPS.test(String(url || ''));
-        if (ASS.test(String(url || ''))) showing(String(url));
       } catch {
         this.__lzkYk = false;
       }

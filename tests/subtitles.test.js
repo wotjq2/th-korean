@@ -271,23 +271,31 @@ test('유쿠: 페이지 쪽(yk-main.js)이 재생 정보 JSONP 답에서 자막 
   const vm = require('vm');
   const events = [];
   const scripts = [];
+  const fetch0 = () => Promise.resolve({ ok: false });
+  const append0 = function (c) { scripts.push(c); return c; };
   const win = {
     Node: function () {},
     XMLHttpRequest: function () {},
-    fetch: () => Promise.resolve({ ok: false }),
+    fetch: fetch0,
   };
-  win.Node.prototype.appendChild = function (c) { scripts.push(c); return c; };
-  win.Node.prototype.insertBefore = function (c) { scripts.push(c); return c; };
+  win.Node.prototype.appendChild = append0;
   win.XMLHttpRequest.prototype.open = function () {};
   win.XMLHttpRequest.prototype.send = function () {};
   const doc = { dispatchEvent: (e) => events.push(e), addEventListener: () => {} };
   class CustomEvent { constructor(type, o) { this.type = type; this.detail = o && o.detail; } }
-  const ctx = vm.createContext({ window: win, document: doc, CustomEvent, JSON });
+  // 붙는 <script> 는 MutationObserver, 받은 자막 파일은 PerformanceObserver 로 본다(fetch·appendChild 는 감싸지 않는다 — 2026-12-08)
+  const obs = {};
+  class MutationObserver { constructor(cb) { obs.mo = cb; } observe(target, o) { obs.moOn = [target, o]; } }
+  class PerformanceObserver { constructor(cb) { obs.po = cb; } observe(o) { obs.poOn = o; } }
+  const ctx = vm.createContext({ window: win, document: doc, CustomEvent, JSON, MutationObserver, PerformanceObserver });
   vm.runInContext(fs.readFileSync(require('path').join(__dirname, '..', 'extension', 'src', 'yk-main.js'), 'utf8'), ctx);
+  assert.equal(win.fetch, fetch0, 'fetch 는 그대로(감싸지 않는다)');
+  assert.equal(win.Node.prototype.appendChild, append0, 'appendChild 도 그대로');
+  assert.equal(obs.moOn[0], doc);
+  assert.equal(obs.moOn[1].subtree, true);
   let gotByPlayer = null;
   win.mtopjsonp7 = (d) => { gotByPlayer = d; };
-  const head = Object.create(win.Node.prototype);
-  head.appendChild({ tagName: 'SCRIPT', src: 'https://acs.youku.tv/h5/mtop.youku.play.ups.appinfo.get/1.1/?type=jsonp&callback=mtopjsonp7&data=x' });
+  obs.mo([{ addedNodes: [{ nodeName: 'DIV' }, { nodeName: 'SCRIPT', tagName: 'SCRIPT', src: 'https://acs.youku.tv/h5/mtop.youku.play.ups.appinfo.get/1.1/?type=jsonp&callback=mtopjsonp7&data=x' }] }]);
   const answer = { ret: ['SUCCESS'], data: { data: { video: { encodeid: 'XNjUxNzA5OTA4MA==', title: 'Ep01' }, subtitle: [
     { subtitle_lang: 'default', subtitle_info_code: ['chs'], subtitle_info: ['中文'], url: 'http://sub.ykimg.com/a.ass' },
     { subtitle_lang: 'kr', subtitle_info_code: ['kr'], subtitle_info: ['韩语'], url: 'http://sub.ykimg.com/c.ass', auto_translation: true },
@@ -300,10 +308,9 @@ test('유쿠: 페이지 쪽(yk-main.js)이 재생 정보 JSONP 답에서 자막 
     { code: 'chs', name: '中文', url: 'https://sub.ykimg.com/a.ass', auto: false },
     { code: 'kr', name: '韩语', url: 'https://sub.ykimg.com/c.ass', auto: true },
   ] } });  // 플레이어가 지금 받는 자막 파일 주소도 넘긴다(같은 내 언어 자막을 겹쳐 띄우지 않게)
-  win.fetch('http://sub.ykimg.com/0400/b.ass');
-  new win.XMLHttpRequest().open('GET', 'https://sub.ykimg.com/0400/c.ass?x=1');
-  win.fetch('https://acs.youku.tv/other.json');
-  assert.deepEqual(events.filter((e) => e.type === 'lzk-yk-sub').map((e) => e.detail), ['http://sub.ykimg.com/0400/b.ass', 'https://sub.ykimg.com/0400/c.ass?x=1']);
+  assert.equal(obs.poOn.type, 'resource');
+  obs.po({ getEntries: () => [{ name: 'https://sub.ykimg.com/0400/b.ass' }, { name: 'https://acs.youku.tv/other.json' }, { name: 'https://sub.ykimg.com/0400/c.ass?x=1' }] });
+  assert.deepEqual(events.filter((e) => e.type === 'lzk-yk-sub').map((e) => e.detail), ['https://sub.ykimg.com/0400/b.ass', 'https://sub.ykimg.com/0400/c.ass?x=1']);
 });
 
 test('유쿠·틱톡 페이지 쪽: 페이지가 버린 요청이 실패해도 우리 파일의 처리 안 된 오류로 남지 않고, 페이지가 받는 답·실패는 그대로(2026-12-08)', async () => {
@@ -325,8 +332,14 @@ test('유쿠·틱톡 페이지 쪽: 페이지가 버린 요청이 실패해도 �
       win.XMLHttpRequest.prototype.send = function () {};
       const doc = { dispatchEvent: () => {}, addEventListener: () => {}, getElementById: () => null };
       class CustomEvent { constructor(type, o) { this.type = type; this.detail = o && o.detail; } }
-      const ctx = vm.createContext({ window: win, document: doc, CustomEvent, JSON });
+      const ctx = vm.createContext({ window: win, document: doc, CustomEvent, JSON, MutationObserver: class { observe() {} }, PerformanceObserver: class { observe() {} } });
+      const fetch0 = win.fetch;
       vm.runInContext(fs.readFileSync(require('path').join(__dirname, '..', 'extension', 'src', file), 'utf8'), ctx);
+      if (file === 'yk-main.js') {
+        // 유쿠는 fetch 를 감싸지 않는다 — 페이지의 실패가 우리 파일 줄로 적힐 일이 없다(넘기기 때 끊긴 조각 요청, 2026-12-08)
+        assert.equal(win.fetch, fetch0, 'yk-main.js: fetch 그대로');
+        continue;
+      }
       win.fetch('https://log.example/beacon'); // 페이지가 보내고 버림 — 막혀 실패
       let caught = null;
       await win.fetch('https://log.example/x').catch((e) => { caught = e; });

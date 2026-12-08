@@ -184,3 +184,70 @@ describe('영상 첫머리의 짧은 줄도 띄운다', () => {
     assert.deepEqual(t.errors(), []);
   });
 });
+
+// 늦춘 화면이 그림을 못 받을 때(2026-12-08 — 사용자: 원격 데스크톱에서 유쿠 몇 영상이 검은 화면만). 우리 canvas 가 원래 영상을
+// 덮으니 그림 모으기가 안 되면 검은 화면이 남는다 → 늦추기를 거두고(canvas 없앰) 원래 영상 + 실시간 번역으로 이어 간다.
+//   reject: createImageBitmap 이 늘 실패 / black: 늘 까만(빈) 그림을 준다
+const LONG = [
+  ...LINES,
+  [12000, 14000, '我们明天再说吧'],
+  [15000, 17000, '你这是打算去哪儿'],
+  [18000, 20000, '天快黑了，快回家吧'],
+];
+for (const mode of ['reject', 'black']) {
+  describe(`늦춘 화면이 그림을 못 받으면 늦추기를 거둔다(${mode})`, () => {
+    let S;
+    let t;
+    let tmp;
+    before(async () => {
+      tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(require('os').tmpdir()), 'lzk-vdfail-'));
+      const pre = path.join(tmp, 'prelude.js');
+      const broken = mode === 'reject'
+        ? `createImageBitmap = () => Promise.reject(new Error('시험: 그림 모으기 실패'));`
+        : `{ const real = createImageBitmap; createImageBitmap = () => real(new ImageData(16, 9)); } // 까만(빈) 그림 — 작게(큰 빈 그림을 1초에 30장 만들면 시험 탭이 느려진다)`;
+      fs.writeFileSync(pre, `${fs.readFileSync(path.join(__dirname, 'lib/fake-helper.js'), 'utf8')}\n${broken}\n`);
+      S = await open({ pages: { 'drama.example.com': pageOf(LONG) }, glossary: '', prelude: pre });
+      await S.setMyLang('ko');
+      await S.setStore({ 'gm:remoteConfig': { text: fs.readFileSync(path.join(__dirname, '../../config.json'), 'utf8'), at: Date.now() } });
+      t = await S.chrome.tab();
+      await t.go('https://drama.example.com/ep3');
+      await t.click('#go');
+    });
+    after(async () => {
+      if (S) await S.close();
+      if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+    });
+
+    test('늦추기를 켰다가 몇 초 안에 거두고, 다시 켜지 않는다', T, async () => {
+      await t.until(`document.querySelector('canvas.lzk-vdelay')`, 15000, '늦춘 그림(canvas)');
+      const on = await t.ev(`performance.now()`);
+      await t.until(`!document.querySelector('canvas.lzk-vdelay')`, mode === 'reject' ? 8000 : 14000, '늦추기 거둠');
+      const off = await t.ev(`performance.now()`);
+      // 진짜 영상이 다시 보인다(덮은 것 없음) — 3초 동안 다시 켜지지 않는다
+      await sleep(3000);
+      assert.equal(await t.ev(`!!document.querySelector('canvas.lzk-vdelay')`), false, '다시 켜지 않음');
+      const warn = S.chrome.events.filter((e) => e.sessionId === t.s && e.method === 'Runtime.consoleAPICalled' && e.params.type === 'warning')
+        .map((e) => e.params.args.map((a) => a.value || '').join(' ')).filter((x) => x.includes('늦춘 화면'));
+      assert.ok(warn.length === 1, `까닭을 한 번 남김 ${JSON.stringify(warn)} (켠 뒤 ${Math.round(off - on)}ms 에 거둠)`);
+    });
+
+    test('거둔 뒤에도 박힌 자막 번역을 실시간으로 띄운다', T, async () => {
+      await t.until(`__log.length >= ${LONG.length * 2}`, 30000, '자막 줄 모두 지나감');
+      await sleep(1500);
+      const ours = await t.ev('__ours');
+      const log = await t.ev('__log');
+      const report = JSON.stringify({ log, ours });
+      // 거둔 뒤에 나온 줄(뒤의 두 줄) 번역이 그 줄이 보이는 동안 뜬다
+      for (const zh of ['你这是打算去哪儿', '天快黑了，快回家吧']) {
+        const a = [...log].reverse().find((x) => x.text === zh); // 같은 줄이 앞에도 있다 — 거둔 뒤의 것
+        const b = log[log.indexOf(a) + 1];
+        const shown = ours.find((x) => x.text && x.at > a.at && x.at < b.at + 300);
+        assert.ok(shown, `'${zh}' 줄(${Math.round(a.at)}~${Math.round(b.at)}) 번역이 실시간으로 뜸 ${report}`);
+      }
+    });
+
+    test('확장 오류 없음', async () => {
+      assert.deepEqual(t.errors(), []);
+    });
+  });
+}

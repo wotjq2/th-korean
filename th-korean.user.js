@@ -10658,7 +10658,8 @@
     cv.className = 'lzk-vdelay';
     cv.style.cssText = 'position:absolute;display:block;pointer-events:none;background:#000;margin:0;padding:0;border:0;max-width:none;max-height:none;';
     const me = { v, st, D, cv, g: cv.getContext('2d'), src, delay: null, q: [], cur: null, shownMt: null, paused: false, pauseAt: 0, lag: 0,
-      lastCap: -1e9, fit: 'contain', look: 0, dirty: true, rv: 0, raf: 0, off: [], ro: null, ending: 0 };
+      lastCap: -1e9, fit: 'contain', look: 0, dirty: true, rv: 0, raf: 0, off: [], ro: null, ending: 0,
+      mt0: v.currentTime * 1000, gotMt: null, chk: performance.now(), dark: 0, fails: 0 };
     me.delay = vdDelayNode(me);
     src.connect(me.delay);
     me.delay.connect(vdAc.destination);
@@ -10719,6 +10720,9 @@
     if (vd !== me) return;
     for (const f of me.q) f.bmp.close();
     me.q = [];
+    me.mt0 = me.v.currentTime * 1000; // 넘긴 자리부터 다시 잰다(vdCheck)
+    me.gotMt = null;
+    me.dark = 0;
     try {
       me.delay.disconnect();
       me.src.disconnect();
@@ -10754,10 +10758,14 @@
     createImageBitmap(v, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' }).then(
       (bmp) => {
         if (vd !== me) return bmp.close();
+        me.gotMt = mt;
         me.q.push({ bmp, t, mt });
         while (me.q.length > 240) me.q.shift().bmp.close();
       },
-      () => {}
+      () => {
+        // 한 장도 못 모은 채 잇따라 실패 — 늦춘 화면은 멈춘 그림으로 남는다, 바로 거둔다(vdCheck ① 의 5초를 기다리지 않고)
+        if (vd === me && me.gotMt == null && ++me.fails >= 10) vdGiveUp(me, '늦춘 화면이 그림을 못 받음(모으기 실패)');
+      }
     );
   }
 
@@ -10778,7 +10786,60 @@
     }
     if (me.dirty && me.cur) vdPaint(me, me.cur.bmp, me.cur.bmp.width, me.cur.bmp.height);
     if (me.st.vd === me && me.shownMt != null) hsRenderDelayed(me.st, me.shownMt);
-    if (me.ending && !me.q.length && now > me.ending) vdStop();
+    if (me.ending && !me.q.length && now > me.ending) return vdStop();
+    if (now - me.chk > 1000) vdCheck(me, now);
+  }
+
+  // 늦춘 화면이 영상을 못 따라가면(그림 모으기가 안 되거나 모은 그림이 까맣다) 늦추기를 거두고 원래 영상 그대로 + 실시간
+  // 번역으로 — 사용자(2026-12-08, 원격 데스크톱): 유쿠 몇 영상이 검은 화면만. 우리 canvas 가 원래 영상을 덮고 있으니
+  // 그림을 못 그리면 그대로 검은 화면(또는 멈춘 그림)이 남는다. 1초마다:
+  //  ① 영상은 D + 3초 넘게 나아갔는데 그동안 모은 그림이 하나도 없다(createImageBitmap 실패·rVFC 안 옴)
+  //  ② 2초마다 16×9 로 줄여 보아, 원래 영상은 밝은데 우리가 그린 그림은 까만 것이 세 번 잇따름(같은 장면이 두 쪽에 다
+  //     들어가는 6초라 어두운 장면 때문에 잘못 거두지 않는다)
+  function vdCheck(me, now) {
+    const gap = now - me.chk;
+    me.chk = now;
+    const v = me.v;
+    if (gap > 3000) {
+      // 탭이 가려져 있었다(그동안 그림 모으기도 쉰다) — 지금부터 다시 잰다
+      me.mt0 = v.currentTime * 1000;
+      me.gotMt = null;
+      me.dark = 0;
+      return;
+    }
+    if (me.paused || v.paused || v.seeking || v.readyState < 2) return;
+    const mt = v.currentTime * 1000;
+    const from = me.gotMt != null ? me.gotMt : me.mt0;
+    if (mt - from > me.D + 3000) return vdGiveUp(me, `늦춘 화면이 그림을 못 받음(${me.gotMt == null ? '한 장도' : '도중에'})`);
+    if (!me.cur || now - (me.darkAt || 0) < 2000) return;
+    me.darkAt = now;
+    const lum = (src) => {
+      try {
+        if (!me.sg) me.sg = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const g = me.sg;
+        g.canvas.width = 16;
+        g.canvas.height = 9;
+        g.drawImage(src, 0, 0, 16, 9);
+        const d = g.getImageData(0, 0, 16, 9).data;
+        let m = 0;
+        for (let i = 0; i < d.length; i += 4) m = Math.max(m, d[i], d[i + 1], d[i + 2]);
+        return m;
+      } catch {
+        return -1; // 읽을 수 없음 — 판단하지 않는다
+      }
+    };
+    const ours = lum(me.cur.bmp);
+    const real = ours >= 0 && ours < 10 ? lum(v) : -1;
+    me.dark = real > 40 ? me.dark + 1 : 0;
+    if (me.dark >= 3) vdGiveUp(me, '늦춘 화면 그림이 까맘');
+  }
+
+  function vdGiveUp(me, why) {
+    const st = me.st;
+    warnNote(`[멀티 번역기] ${why} — 이 영상은 늦추지 않고 실시간으로 번역`);
+    vdStop();
+    if (hs === st) st.vd = 'no'; // 이 영상에서는 다시 켜지 않는다(hsTick 이 늦추기 없이 이어 읽고 띄운다)
+    dubStatus();
   }
 
   // canvas 를 영상과 같은 자리·크기·모양(object-fit·z-index·transform)으로. 사이트가 영상 둘레를 다시 그리면 다시 붙인다.

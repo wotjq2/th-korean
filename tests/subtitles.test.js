@@ -403,3 +403,21 @@ test('늦춘 화면: 토막 난 한 줄은 끊기지 않고, 엉뚱한 무늬는
   assert.equal(close('我不知道', '我知道了'), false);
   assert.equal(close('好', '走'), false);
 });
+
+// 두 사람 대사(2026-12-08 유쿠 冬日之死): 줄머리 '-' 로 말한 사람을 가른 화면 자막을 사람마다 따로 옮겨 두 줄로 —
+// 예전에는 한 문장으로 옮겨 '- 날 꺼내줘!- 빌어먹을 손 내밀어!' 처럼 한 줄에 붙었다.
+test('화면 자막 두 사람 대사 — 사람마다 따로 옮겨 두 줄로, 낱말 속 "-"·말 끊김은 가르지 않는다', async () => {
+  const s = load({ myLang: 'ko' });
+  const hsSp = s.peek('hsSpeakers');
+  const sp = (x) => JSON.parse(JSON.stringify(hsSp(x))); // 스크립트 칸(vm)의 배열 → 이쪽 배열
+  assert.deepEqual(sp('-帮我出去 -把你的手伸出来'), ['帮我出去', '把你的手伸出来']);
+  assert.deepEqual(sp('- Get me out!- Give me your hand!'), ['Get me out!', 'Give me your hand!']);
+  assert.deepEqual(sp('-我知道了\n-那就走吧'), ['我知道了', '那就走吧']);
+  assert.deepEqual(sp('- Hi\n- Hello'), ['Hi', 'Hello']);
+  assert.deepEqual(sp('-ช่วยด้วย -ยื่นมือมา'), ['ช่วยด้วย', 'ยื่นมือมา']);
+  assert.deepEqual(sp('- Yes. - No.'), ['Yes.', 'No.']);
+  for (const one of ['- 날 꺼내줘', '- Wait - what?', 'well-known e-mail', '-5 degrees', '10-20', '我们走吧']) assert.equal(sp(one), null, one);
+  const tr = s.peek('hsTranslate');
+  assert.equal(await tr('-帮我出去 -把你的手伸出来', 'auto', 'zh-CN'), '- 帮我出去?API\n- 把你的手伸出来?API');
+  assert.equal(await tr('我们走吧', 'auto', 'zh-CN'), '我们走吧?API');
+});

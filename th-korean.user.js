@@ -10184,10 +10184,30 @@
     return s && s.n >= 2 ? (s.ok ? s.conf / s.ok : 0) * (s.ok / s.n) : 60;
   }
 
+  // 두 사람 대사 — 줄머리 '-' 로 말한 사람을 가른 자막('-帮我出去 -把你的手伸出来', '- Get me out!- Give me your hand!').
+  // 한 문장으로 옮기면 구글이 둘을 섞거나 '!- ' 로 붙여 한 줄로 내놓았다(2026-12-08 유쿠 冬日之死: '- 날 꺼내줘!- 빌어먹을
+  // 손 내밀어!') → 사람마다 따로 옮겨 두 줄로. 둘째부터의 '-' 는 새 줄 머리, 문장 끝 부호 뒤, 또는 로마자·숫자가 아닌 글자(한자·태국
+  // 글자 …) 다음 빈칸 뒤에 올 때만 — well-known·e-mail·10-20 같은 낱말 속 '-', 'Wait - what?' 같은 말 끊김은 가르지
+  // 않는다. 말한 사람이 하나뿐인 줄('- 가자')은 그대로.
+  function hsSpeakers(text) {
+    const t = String(text || '').trim();
+    if (!/^[-–—－‐]/u.test(t)) return null;
+    const parts = t
+      .split(/(?:^|(?<=\n\s*)|(?<=[!?.…。！？」』"')）]\s*)|(?<=[^\sA-Za-z0-9À-ɏḀ-ỿЀ-ӿ]\s+))[-–—－‐]+\s*/u)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    return parts.length >= 2 && parts.length <= 3 && parts.every((p) => /\p{L}/u.test(p)) ? parts : null;
+  }
+
   // 화면 자막 한 줄 옮기기. 한 줄이라 설정(translate.order)의 차례대로 gtx 주소부터 묻는다 — 처음 보는 문장을 옮기는 데
   // gtx 는 0.4~0.6초, translateToKorean 이 먼저 쓰는 dict-chrome-ex(여러 줄 묶음용)는 0.9~1.5초였다(2026-11-20 잰 값).
   // 드라마 자막은 1~2초면 바뀌어, 그 1초 때문에 번역이 줄이 사라진 뒤에 와서 아예 못 보이는 일이 많았다.
   async function hsTranslate(text, from, lang = from) {
+    const who = hsSpeakers(text);
+    if (who) {
+      const outs = await Promise.all(who.map((p) => hsTranslate(p, from, lang).catch(() => '')));
+      if (outs.every((o) => o && o.trim())) return outs.map((o) => `- ${o.trim().replace(/^[-–—－‐]+\s*/u, '')}`).join('\n');
+    }
     const phrased = await phraseMine(text, lang, 300); // 문장 용어집 먼저 — 한 줄이라 오래 기다리지 않는다
     if (phrased) return phrased;
     text = subPrep(text, lang); // 속어·욕·상표·글자 인식 실수를 구글이 아는 말로(아래 SUB_PREP)

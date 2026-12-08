@@ -193,6 +193,7 @@ const LONG = [
   [12000, 14000, '我们明天再说吧'],
   [15000, 17000, '你这是打算去哪儿'],
   [18000, 20000, '天快黑了，快回家吧'],
+  [21000, 23500, '-帮我出去 -把你的手伸出来'], // 두 사람 대사 — 두 줄로(2026-12-08)
 ];
 for (const mode of ['reject', 'black']) {
   describe(`늦춘 화면이 그림을 못 받으면 늦추기를 거둔다(${mode})`, () => {
@@ -244,6 +245,10 @@ for (const mode of ['reject', 'black']) {
         const shown = ours.find((x) => x.text && x.at > a.at && x.at < b.at + 300);
         assert.ok(shown, `'${zh}' 줄(${Math.round(a.at)}~${Math.round(b.at)}) 번역이 실시간으로 뜸 ${report}`);
       }
+      // 두 사람 대사는 사람마다 한 줄씩
+      const two = ours.find((x) => x.text.includes('帮我出去'));
+      const rows = two ? two.text.split('\n') : [];
+      assert.ok(rows.length === 2 && rows.every((l) => l.startsWith('- ')) && two.text.includes('把你的手伸出来'), `두 사람 대사 두 줄 ${report}`);
     });
 
     test('확장 오류 없음', async () => {

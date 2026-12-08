@@ -10191,9 +10191,13 @@
   // 않는다. 말한 사람이 하나뿐인 줄('- 가자')은 그대로.
   function hsSpeakers(text) {
     const t = String(text || '').trim();
-    if (!/^[-–—－‐]/u.test(t)) return null;
-    const parts = t
-      .split(/(?:^|(?<=\n\s*)|(?<=[!?.…。！？」』"')）]\s*)|(?<=[^\sA-Za-z0-9À-ɏḀ-ỿЀ-ӿ]\s+))[-–—－‐]+\s*/u)
+    const parts = (
+      /^[-–—－‐]/u.test(t)
+        ? t.split(/(?:^|(?<=\n\s*)|(?<=[!?.…。！？」』"')）]\s*)|(?<=[^\sA-Za-z0-9À-ɏḀ-ỿЀ-ӿ]\s+))[-–—－‐]+\s*/u)
+        : // 첫 사람의 '-' 를 글자 읽기가 놓친 줄('啊 我的天 -我会帮你的 来吧', 'Holy shit!- I'll help you') — 더 좁게: 문장
+          // 끝 부호에 바로 붙은 '-', 또는 로마자·숫자·부호가 아닌 글자 다음 빈칸 뒤 '-' 가 글자에 바로 붙은 것만('——' 는 아님)
+          t.split(/(?<=[!?.…。！？」』"')）])[-–－‐](?![-–—－‐])\s*|(?<=[^\sA-Za-z0-9À-ɏḀ-ỿЀ-ӿ\p{P}]\s+)[-–－‐](?=\p{L})/u)
+    )
       .map((x) => x.trim())
       .filter(Boolean);
     return parts.length >= 2 && parts.length <= 3 && parts.every((p) => /\p{L}/u.test(p)) ? parts : null;

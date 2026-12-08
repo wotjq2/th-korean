@@ -416,7 +416,11 @@ test('화면 자막 두 사람 대사 — 사람마다 따로 옮겨 두 줄로,
   assert.deepEqual(sp('- Hi\n- Hello'), ['Hi', 'Hello']);
   assert.deepEqual(sp('-ช่วยด้วย -ยื่นมือมา'), ['ช่วยด้วย', 'ยื่นมือมา']);
   assert.deepEqual(sp('- Yes. - No.'), ['Yes.', 'No.']);
-  for (const one of ['- 날 꺼내줘', '- Wait - what?', 'well-known e-mail', '-5 degrees', '10-20', '我们走吧']) assert.equal(sp(one), null, one);
+  // 첫 '-' 를 글자 읽기가 놓친 줄(2026-12-08 같은 영화의 다음 줄 '-啊 我的天 -我会帮你的 来吧')
+  assert.deepEqual(sp('啊 我的天 -我会帮你的 来吧'), ['啊 我的天', '我会帮你的 来吧']);
+  assert.deepEqual(sp("Aagh! Holy shit!- I'll help you. Come on!"), ['Aagh! Holy shit!', "I'll help you. Come on!"]);
+  for (const one of ['- 날 꺼내줘', '- Wait - what?', 'Wait - what?', 'Oh God - help me', 'well-known e-mail', '-5 degrees', '10-20', '第2 -3集', '我—— 我不知道', '我们走吧'])
+    assert.equal(hsSp(one), null, one);
   const tr = s.peek('hsTranslate');
   assert.equal(await tr('-帮我出去 -把你的手伸出来', 'auto', 'zh-CN'), '- 帮我出去?API\n- 把你的手伸出来?API');
   assert.equal(await tr('我们走吧', 'auto', 'zh-CN'), '我们走吧?API');

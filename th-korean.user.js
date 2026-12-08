@@ -9867,6 +9867,9 @@
     // 획 토막이 많은 줄들(빈 줄 둘까지는 잇는다), 높이 7~40(영상 높이의 2~11%). 로마자 자막은 획이 몰린 띠가 x 높이(글자
     // 크기의 절반쯤)뿐이라 작은 글씨는 7 화소까지 본다.
     const thr = weak ? 1 : Math.max(3, Math.round(peak * 0.3));
+    // 한두 글자 줄은 빈 줄 넷까지 잇는다: '是'(日 + 아래)는 가운데 긴 가로획 줄이 획 토막으로 세이지 않아 위·아래가 3줄 떨어진
+    // 두 덩어리였고, 위(7줄 아래)는 버려져 아래 절반만 '줄'이 됐다 — 글자 읽기에 아래 절반만 가서 'xE'(2026-12-08 유쿠 疾风劲草).
+    const maxGap = weak ? 4 : 2;
     const lines = [];
     let s0 = -1;
     let gap = 0;
@@ -9874,7 +9877,7 @@
       if (y < h && R[y] >= thr) {
         if (s0 < 0) s0 = y;
         gap = 0;
-      } else if (s0 >= 0 && (++gap > 2 || y === h)) {
+      } else if (s0 >= 0 && (++gap > maxGap || y === h)) {
         const e = y - gap + 1;
         if (e - s0 >= 7 && e - s0 <= 40) lines.push([s0, e]);
         s0 = -1;
@@ -10078,7 +10081,9 @@
     const ry = (f.top + Math.floor(f.y / f.k) - sy) * sc;
     const span = (y0, hh) => [Math.max(0, Math.floor(y0) - 2), Math.min(H, Math.ceil(y0 + hh) + 2)];
     const core = f.cb != null ? span((f.top + Math.floor(f.ct / f.k) - sy) * sc, coreH * sc) : null;
-    return { w: W, h: H, vh: Math.round(f.vh * sc), rows: span(ry, lineH * sc), core, n: f.n || 1, px: btoa(bin) };
+    // one: 한두 글자 줄(hsFind weak) — 도우미가 줄을 가르지 않고(是 = 日 + 아래를 두 줄로 갈라 '起' 로 읽었다) 한 글자도 받는다
+    // (예전 도우미는 한자 둘 넘게만 받아 심문 장면의 대답 '是' 셋을 모두 버렸다). 옛 도우미는 이 칸을 모른 체한다.
+    return { w: W, h: H, vh: Math.round(f.vh * sc), rows: span(ry, lineH * sc), core, n: f.n || 1, ...(f.weak ? { one: 1 } : {}), px: btoa(bin) };
   }
 
   // 읽은 글이 자막인가. 1.33 도우미는 언어마다 엔진이 가른다(j.ok — 그 언어 글자 비율·확신도·뒤범벅 꼴). 옛 도우미(중국어만):
@@ -10747,6 +10752,12 @@
     me.mt0 = me.v.currentTime * 1000; // 넘긴 자리부터 다시 잰다(vdCheck)
     me.gotMt = null;
     me.dark = 0;
+    // 보이는 시각도 넘긴 자리로, 띄운 번역은 바로 내린다 — 예전에는 넘긴 뒤에도 앞 장면의 번역이 1초쯤 남았다(넘긴 자리 그림이
+    // 아직 준비되지 않아 vdFreeze 가 시각을 못 옮길 때: 2026-12-08 유쿠 疾风劲草 718초 → 1200초)
+    me.shownMt = me.v.currentTime * 1000;
+    if (me.st.showing) dubShowSub('');
+    me.st.showing = false;
+    me.st.shown = null;
     try {
       me.delay.disconnect();
       me.src.disconnect();

@@ -425,3 +425,28 @@ test('화면 자막 두 사람 대사 — 사람마다 따로 옮겨 두 줄로,
   assert.equal(await tr('-帮我出去 -把你的手伸出来', 'auto', 'zh-CN'), '- 帮我出去?API\n- 把你的手伸出来?API');
   assert.equal(await tr('我们走吧', 'auto', 'zh-CN'), '我们走吧?API');
 });
+
+// 2026-12-08 유쿠 疾风劲草 9:19·9:23·9:31: 한 글자 대답 '是' 가 번역되지 않았다. 한두 글자 줄 찾기(weak)가 是 의 위(日 —
+// 6줄이라 7줄 아래로 버려짐)를 놓치고 아래 절반만 줄로 잡아, 글자 읽기에 아래 절반만 갔다('xE'). 빈 줄 넷까지 잇는다.
+test('한두 글자 줄 찾기: 위아래가 떨어진 한 글자(是)를 통째로 잡는다', () => {
+  const s = load({ myLang: 'ko' });
+  const find = s.peek('hsFind');
+  const w = 855;
+  const h = 162;
+  const px = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) px.set([30, 32, 34, 255], i * 4);
+  const dot = (x, y) => px.set([240, 240, 240, 255], (y * w + x) * 4);
+  const vbar = (x, y0, y1) => { for (let y = y0; y < y1; y++) { dot(x, y); dot(x + 1, y); } };
+  const hbar = (x0, x1, y) => { for (let x = x0; x < x1; x++) dot(x, y); };
+  // 위 日: 110~115(6줄) — 양옆 세로획, 가로획 셋
+  vbar(420, 110, 116); vbar(432, 110, 116); hbar(420, 434, 110); hbar(420, 434, 112); hbar(420, 434, 115);
+  // 116~118: 가운데 긴 가로획만(획 토막으로 세지 않는다) — 빈 줄 셋
+  hbar(418, 436, 117);
+  // 아래: 119~126
+  vbar(426, 119, 127); vbar(420, 121, 127); hbar(426, 434, 122);
+  const f = find(px, w, h, true);
+  assert.ok(f, '줄을 찾음');
+  assert.equal(f.weak, true);
+  assert.ok(f.ct <= 111 && f.cb >= 126, `글자 전체(110~126)를 띠로 — 띠 ${f.ct}~${f.cb}`);
+  assert.equal(find(px, w, h, false), null, '늦추지 않을 때(짧은 줄 찾기 끔)는 예전처럼 없음');
+});

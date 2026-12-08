@@ -1504,13 +1504,17 @@ function hsJunkMarks(t, kind) {
   return n;
 }
 
-function hsOk(text, conf, kind) {
+function hsOk(text, conf, kind, one = false) {
   const t = String(text || '');
   const all = hsCount(t, /[\p{L}\p{N}]/u);
   const mine = hsCount(t, HS_SCRIPT[kind]);
   if (!all || mine < all * 0.8) return false;
   if (kind !== 'han' && kind !== 'lat' && hsJunkMarks(t, kind) >= 2) return false;
   if (kind !== 'han' && kind !== 'lat' && hsCount(t, /\p{N}/u) >= 3 && conf < 70) return false; // 숫자 뒤범벅('28:௧8')
+  // one: 확장이 '한두 글자 줄'(화면 가운데 짧은 줄 — 是·走·好·네)로 찾은 줄. 한 글자도 받되 더 또렷해야(70 — 진짜 '是' 는 96) — 옷 무늬·불빛을
+  // 한 글자로 읽은 것은 대개 확신도가 낮다. 2026-12-08 유쿠 疾风劲草: 심문 장면의 대답 '是' 가 셋 다 버려졌다(한자 둘 넘게만 받았다).
+  if (one && mine === 1 && all === 1 && (kind === 'han' || kind === 'ja' || kind === 'ko')) return conf >= 70;
+  if (one && mine === 2 && all === 2 && kind === 'ko') return conf >= 65; // '그래'·'아니'
   if (kind === 'han') return mine >= 2 && conf >= 40;
   if (kind === 'ja') return mine >= 2 && /[぀-ヿ]/.test(t) && conf >= 40;
   if (kind === 'lat') return mine >= 4 && /[A-Za-zÀ-ɏḀ-ỿ]{3}/.test(t) && conf >= 60;
@@ -1600,7 +1604,8 @@ async function hsReadAs(view, lang) {
   const whole = kind === 'han' ? view.han() : view.wide(kind === 'ja' || kind === 'ko');
   // 여러 줄이면 줄마다 따로 읽어 이 언어로 받아들일 만한 줄만 잇는다 — '태국어 두 줄 + 중국어 한 줄' 처럼 두 언어를 같이
   // 박은 영화에서 태국어 모델이 중국어 줄을 부스러기('ร1แทาพเศแนแพ')로 읽어 붙였다(2026-11-19 ifiV89ROboY).
-  if (whole.bands.length > 1) {
+  // 한두 글자 줄(view.one)은 가르지 않는다: 是(日+疋)·星·三 처럼 위아래가 떨어진 한 글자를 두 줄로 갈라 '起' 로 읽었다.
+  if (whole.bands.length > 1 && !view.one) {
     const parts = [];
     for (let bi = 0; bi < whole.bands.length; bi++) {
       const r = whole.bands[bi];
@@ -1629,12 +1634,12 @@ async function hsReadAs(view, lang) {
     const join = kind === 'han' ? '，' : ' ';
     return { text: good.map((p) => p.text).join(join), conf, lang: good[0].lang, ok: true, lines: good.length };
   }
-  return { ...(await hsReadLine(whole, model, kind, lang)), lines: whole.lines };
+  return { ...(await hsReadLine(whole, model, kind, lang, view.one)), lines: view.one ? 1 : whole.lines };
 }
 
 // 한 줄 읽기. 한자: 간체로 읽고 덜 확신하면(70 아래) 번체로도 — 번체는 간체보다 6 넘게 더 확신할 때만. 크메르·라오·미얀마는
 // psm 13(통째로 한 줄)이 위아래 부호를 덜 버렸다(시험: 크메르 7 은 뒤범벅, 13 은 거의 맞음). 태국어·로마자 등은 psm 7.
-async function hsReadLine(v, model, kind, lang) {
+async function hsReadLine(v, model, kind, lang, one = false) {
   if (kind === 'han') {
     const order = model === 'chi_sim' ? ['chi_sim', 'chi_tra'] : ['chi_tra', 'chi_sim'];
     let best = null;
@@ -1645,7 +1650,7 @@ async function hsReadLine(v, model, kind, lang) {
       if (!best || got.conf > best.conf + 6) best = got;
       if (best.conf >= 70) break;
     }
-    return { ...best, ok: hsOk(best.text, best.conf, kind) };
+    return { ...best, ok: hsOk(best.text, best.conf, kind, one) };
   }
   const raw = kind === 'khmr' || kind === 'laoo' || kind === 'mymr';
   // 빈칸: 태국·라오·크메르·미얀마 글자는 띠 높이의 0.33 넘는 틈, 일본어(띠 = 글자 높이)는 0.5
@@ -1653,7 +1658,7 @@ async function hsReadLine(v, model, kind, lang) {
   const r = await ocr(v.file, { langs: [model], psm: raw ? '13' : '7' });
   let text = read(r);
   let conf = Math.round(r.conf);
-  if (!raw) return { text, conf, lang, ok: hsOk(text, conf, kind) };
+  if (!raw) return { text, conf, lang, ok: hsOk(text, conf, kind, one) };
   // 크메르·라오·미얀마(2026-11-22): 바르게 읽어도 확신도가 0~30 으로 널뛰어(라오 '…ບ່ອນນີດຽວ…' 이 흰 0·노랑 13·호박색 12)
   // 맞는 줄이 버려졌다. 한 줄(psm 7)로도 읽어 확신도 높은 쪽을 쓰고, 두 읽기가 거의 같으면(글자 75% 넘게) 확신도가 낮아도
   // 글로 본다 — 자막이 아닌 뒤범벅은 읽는 방식마다 달라진다. 그리고 어느 쪽으로 받든 글다워야 한다(hsPlausible).
@@ -1798,7 +1803,7 @@ async function hsLmFix(text, kind) {
   }
 }
 
-// text = JSON {w, h, vh(줄을 자른 그림 기준 영상 높이), rows:[줄 위, 줄 아래], core?:[띠 위, 띠 아래], n?: 글줄 수,
+// text = JSON {w, h, vh(줄을 자른 그림 기준 영상 높이), rows:[줄 위, 줄 아래], core?:[띠 위, 띠 아래], n?: 글줄 수, one?: 한두 글자 줄,
 //              px: RGBA base64, langs?: [언어 후보…]}
 // langs = 확장이 영상(말 언어·제목 글자)으로 가늠한 언어 순서. 없으면(1.32.x 확장) 중국어만 — 예전과 같다.
 // 앞에서부터 읽어 그 언어 자막으로 받아들일 만하고 아주 또렷하면(88) 거기서 그만, 아니면 받아들일 만한 것 중 가장 확신하는 쪽
@@ -1838,6 +1843,7 @@ async function hardsub(text) {
       return { ...got, em: lh1 * big.u };
     },
   };
+  view.one = !!j.one && n === 1; // 확장이 한두 글자 줄로 찾았다(hsFind weak) — 줄 가르기 없이, 한 글자도 받는다
   const langs = [...new Set((Array.isArray(j.langs) ? j.langs : []).map(String).filter((l) => HS_LANGS[l]))].slice(0, 4);
   if (!langs.length) langs.push('zh-CN');
   let best = null;

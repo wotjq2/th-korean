@@ -129,3 +129,23 @@ test('미얀마·라오 글자 고침(13번, 2026-11-25): 단어장 글 모형�
   assert.equal(c.best(lmLo, laoo, 'ບ່ອນນີດຽວນີ້'), 'ບ່ອນນີ້ດຽວນີ້'); // 빠진 성조 ້
   for (const ok of lo) assert.equal(c.best(lmLo, laoo, ok), ok, ok);
 });
+
+// 2026-12-08 유쿠 疾风劲草: 심문 장면의 한 글자 대답 '是' 셋이 모두 번역되지 않았다 — 도우미가 한자 둘 넘게만 받았다(그리고
+// 是 의 위 日 과 아래를 두 줄로 갈라 '起' 로 읽었다). 확장이 '한두 글자 줄'(one)로 보낸 줄만 한 글자도 받는다(확신도 70).
+test('한 글자 줄(one): 확장이 한두 글자 줄로 보낸 것만 한 글자를 받는다', () => {
+  const c7 = vm.createContext({});
+  const script = (src.match(/^const HS_SCRIPT = \{[\s\S]*?\n\};/m) || [])[0];
+  const count = (src.match(/^const hsCount = .*$/m) || [])[0];
+  assert.ok(script && count, 'HS_SCRIPT·hsCount 를 engine.js 에서 찾음');
+  vm.runInContext(`${script}\n${count}\n${cut('hsJunkMarks')}\n${cut('hsOk')}\nthis.hsOk = hsOk;`, c7);
+  const ok = c7.hsOk;
+  assert.equal(ok('是', 96, 'han'), false, '예전처럼: one 이 아니면 한 글자는 받지 않는다');
+  assert.equal(ok('是', 96, 'han', true), true);
+  assert.equal(ok('是', 65, 'han', true), false, '한 글자는 70 넘게 또렷해야');
+  assert.equal(ok('是吗', 45, 'han', true), true, '두 글자는 예전 기준(40) 그대로');
+  assert.equal(ok('x', 96, 'han', true), false, '한자가 아니면');
+  assert.equal(ok('네', 90, 'ko', true), true);
+  assert.equal(ok('그래', 70, 'ko', true), true);
+  assert.equal(ok('그래', 70, 'ko'), false, 'one 이 아니면 한글 셋 넘게(예전 그대로)');
+  assert.equal(ok('A', 99, 'lat', true), false, '로마자 한 글자는 받지 않는다(뒤범벅이 많다)');
+});

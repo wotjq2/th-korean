@@ -306,6 +306,40 @@ test('유쿠: 페이지 쪽(yk-main.js)이 재생 정보 JSONP 답에서 자막 
   assert.deepEqual(events.filter((e) => e.type === 'lzk-yk-sub').map((e) => e.detail), ['http://sub.ykimg.com/0400/b.ass', 'https://sub.ykimg.com/0400/c.ass?x=1']);
 });
 
+test('유쿠·틱톡 페이지 쪽: 페이지가 버린 요청이 실패해도 우리 파일의 처리 안 된 오류로 남지 않고, 페이지가 받는 답·실패는 그대로(2026-12-08)', async () => {
+  const fs = require('fs');
+  const vm = require('vm');
+  const left = [];
+  const on = (e) => left.push(String(e && e.message));
+  process.on('unhandledRejection', on);
+  try {
+    for (const file of ['yk-main.js', 'tt-main.js']) {
+      const win = {
+        Node: function () {},
+        XMLHttpRequest: function () {},
+        fetch: (u) => (/ok/.test(u) ? Promise.resolve({ ok: true, tag: u }) : Promise.reject(new TypeError('Failed to fetch'))),
+      };
+      win.Node.prototype.appendChild = (c) => c;
+      win.Node.prototype.insertBefore = (c) => c;
+      win.XMLHttpRequest.prototype.open = function () {};
+      win.XMLHttpRequest.prototype.send = function () {};
+      const doc = { dispatchEvent: () => {}, addEventListener: () => {}, getElementById: () => null };
+      class CustomEvent { constructor(type, o) { this.type = type; this.detail = o && o.detail; } }
+      const ctx = vm.createContext({ window: win, document: doc, CustomEvent, JSON });
+      vm.runInContext(fs.readFileSync(require('path').join(__dirname, '..', 'extension', 'src', file), 'utf8'), ctx);
+      win.fetch('https://log.example/beacon'); // 페이지가 보내고 버림 — 막혀 실패
+      let caught = null;
+      await win.fetch('https://log.example/x').catch((e) => { caught = e; });
+      assert.match(String(caught), /Failed to fetch/, file + ': 페이지가 받는 실패는 그대로');
+      assert.equal((await win.fetch('https://ok.example/y')).tag, 'https://ok.example/y', file + ': 답은 그대로');
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  } finally {
+    process.off('unhandledRejection', on);
+  }
+  assert.deepEqual(left, []);
+});
+
 test('자막 파일: 곧 나올 문장은 작게 먼저(첫 자막이 늦지 않게), 나머지는 끝까지 뒤에서 모두 옮긴다(2026-12-07)', async () => {
   const s = load();
   const sizes = [];
@@ -352,7 +386,7 @@ test('늦춘 화면: 토막 난 한 줄은 끊기지 않고, 엉뚱한 무늬는
     // 앞 읽기가 길어(1.9초) 못 읽고 지나간 다른 줄 — B 의 번역을 달면 안 된다
     { f: f(43, 117), a: 8425, b: 9300, n: 4, read: null, closed: true },
   ];
-  const st = { tl, showing: false, shown: null };
+  const st = { tl, on: true, showing: false, shown: null };
   const seen = [];
   for (let tm = 4300; tm <= 9400; tm += 50) {
     render(st, tm);

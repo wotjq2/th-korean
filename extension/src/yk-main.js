@@ -111,6 +111,10 @@
   if (typeof origFetch === 'function') {
     window.fetch = function (...args) {
       const p = origFetch.apply(this, args);
+      // 페이지가 보내기만 하고 결과를 버리는 요청(통계 등)이 막혀 실패하면, 크롬은 그 실패를 이 줄(우리 파일)의 '처리 안 된
+      // 오류(Uncaught (in promise) TypeError: Failed to fetch)' 로 적는다 — 사용자가 유쿠에서 우리 오류로 봤다(2026-12-08).
+      // 원래 답은 그대로 돌려주고 실패만 여기서도 받아 둔다(페이지가 이어 붙인 .then·await 의 실패는 그대로 페이지에 간다).
+      if (p && typeof p.catch === 'function') p.catch(() => {});
       try {
         const a = args[0];
         const url = String((a && a.url) || a || '');

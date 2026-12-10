@@ -185,6 +185,62 @@ describe('영상 첫머리의 짧은 줄도 띄운다', () => {
   });
 });
 
+// 2026-12-10 사용자(유쿠 疾风劲草 3배속): 번역이 빠지는 줄이 많다. 한 줄을 '글자 읽기 → 번역'까지 다 끝내야 다음 줄을 읽어서,
+// 대사가 쉬지 않고 이어지고 번역이 느리면(구글 0.3~3초) 줄이 밀려 2초를 다 쓰고 — 늦게 읽은 줄은 화면이 지나가 버려졌다.
+// 대사 8줄을 0.9초씩 잇달아, 구글 답은 줄마다 0.15초·1.5초로 섞어: 줄마다 읽기가 끝나면 다음 줄을 바로 읽고 번역은 따로
+// 기다려야 모두 제때 뜨고, 뒤 줄 번역이 먼저 와도 줄마다 제 번역이 붙어야 한다(처음 고친 판은 앞 줄 칸에 뒤 줄 번역을 붙였다).
+const RUSH = [
+  [1000, 1900, '你昨天晚上去哪儿了'],
+  [2000, 2900, '我一直在公司加班'],
+  [3000, 3900, '别骗我了我都知道'],
+  [4000, 4900, '你听我解释好不好'],
+  [5000, 5900, '我不想再听你说话'],
+  [6000, 6900, '那我们明天再谈吧'],
+  [7000, 7900, '明天我要去出差了'],
+  [8000, 8900, '路上注意安全啊'],
+];
+
+describe('대사가 쉬지 않고 이어지고 번역이 느려도 줄을 빠뜨리지 않는다', () => {
+  let S;
+  let t;
+  before(async () => {
+    S = await open({ pages: { 'drama.example.com': pageOf(RUSH) }, glossary: '', prelude: path.join(__dirname, 'lib/fake-helper.js') });
+    await S.setMyLang('ko');
+    await S.setStore({ 'gm:remoteConfig': { text: fs.readFileSync(path.join(__dirname, '../../config.json'), 'utf8'), at: Date.now() } });
+    // 구글 답: 둘째·넷째·여섯째 줄은 1.5초, 나머지는 0.15초 — 뒤 줄 번역이 앞 줄보다 먼저 온다(줄마다 제 번역이 붙어야 한다)
+    const SLOW = new Set([RUSH[1][2], RUSH[3][2], RUSH[5][2]]);
+    S.fake.opts.mtDelay = (q) => (SLOW.has(q) ? 1500 : 150);
+    t = await S.chrome.tab();
+    await t.go('https://drama.example.com/ep3');
+    await t.click('#go');
+  });
+  after(async () => {
+    if (S) S.fake.opts.mtDelay = 0;
+    return S && S.close();
+  });
+
+  test('8줄 모두(첫 줄 빼고 — 늦추기를 켜는 줄) 원래 줄이 보이는 동안 뜬다', T, async () => {
+    await t.until(`__log.length >= 16`, 30000, '자막 줄 모두 지나감');
+    await sleep(D + 2500);
+    const log = await t.ev('__log');
+    const ours = await t.ev('__ours');
+    const report = JSON.stringify({ log, ours });
+    const missed = [];
+    for (const [, , src] of RUSH.slice(1)) {
+      const a = log.find((x) => x.text === src);
+      const g = log[log.indexOf(a) + 1];
+      const o = ours.find((x) => x.text.includes(src));
+      // 늦춘 화면에서 그 줄이 보이는 동안(나타난 때 + 2초 ~ 사라진 때 + 2초) 떴다
+      if (!a || !g || !o || o.at < a.at + D - 350 || o.at > g.at + D) missed.push(`${src} ${o ? Math.round(o.at - a.at - D) + 'ms' : '안 뜸'}`);
+    }
+    assert.deepEqual(missed, [], report);
+  });
+
+  test('확장 오류 없음', async () => {
+    assert.deepEqual(t.errors(), []);
+  });
+});
+
 // 늦춘 화면이 그림을 못 받을 때(2026-12-08 — 사용자: 원격 데스크톱에서 유쿠 몇 영상이 검은 화면만). 우리 canvas 가 원래 영상을
 // 덮으니 그림 모으기가 안 되면 검은 화면이 남는다 → 늦추기를 거두고(canvas 없앰) 원래 영상 + 실시간 번역으로 이어 간다.
 //   reject: createImageBitmap 이 늘 실패 / black: 늘 까만(빈) 그림을 준다

@@ -74,6 +74,7 @@ function start({ pages, glossary }) {
   const mt = []; // 번역 요청 { sl, tl, q }
   const other = []; // 그 밖에 받은 요청
   // mtDelay: 구글 답을 이만큼(ms) 늦춘다 — 번역을 기다리는 사이에 페이지가 바뀌는 시험(generic-input)
+  //   함수면 물은 글(q)마다 다르게 — 번역이 뒤바뀌어 도착하는 시험(hardsub-delay)
   const opts = { keepHangul: false, blockMt: false, mtDelay: 0 }; // 시험 중에 바꾼다
   const server = https.createServer(tls, (req, res) => {
     const host = (req.headers.host || '').replace(/:\d+$/, '');
@@ -83,9 +84,10 @@ function start({ pages, glossary }) {
       res.end(body);
     };
     if (host === 'translate.googleapis.com') {
-      if (opts.mtDelay && !req.lzkDelayed) {
+      const wait = typeof opts.mtDelay === 'function' ? opts.mtDelay(u.searchParams.get('q') || '') : opts.mtDelay;
+      if (wait && !req.lzkDelayed) {
         req.lzkDelayed = true;
-        return setTimeout(() => server.emit('request', req, res), opts.mtDelay);
+        return setTimeout(() => server.emit('request', req, res), wait);
       }
       const qs = u.searchParams.getAll('q');
       const sl = u.searchParams.get('sl') || 'auto';

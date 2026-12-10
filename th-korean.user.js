@@ -10239,16 +10239,29 @@
     } catch {
       return;
     }
+    const sl = hsSlot(st, f);
     if (seg) seg.reading = true;
+    // 글자 읽기 중인 수(st.flying)와 그 가운데 언어를 아직 못 정한 자리(크레딧·화면 속 글씨 등 — 여러 언어로 읽어 보느라
+    // 0.3~1.1초 걸린다)의 수(st.loose). 자막 자리의 줄은 loose 한 읽기 하나를 기다리지 않는다(hsJump).
+    const loose = !sl.lang;
+    st.flying = (st.flying || 0) + 1;
+    if (loose) st.loose = (st.loose || 0) + 1;
     st.busy = true;
-    st.readAt = Date.now();
+    let landed = false;
+    const land = () => {
+      if (landed) return;
+      landed = true;
+      st.flying--;
+      if (loose) st.loose--;
+      st.busy = st.flying > 0;
+    };
+    const at = (st.readAt = Date.now());
     const failed = () => {
-      st.busy = false;
+      land();
       if (seg) seg.reading = false;
       hsFails++;
       hsNext = Date.now() + Math.min(30000, 2000 * hsFails);
     };
-    const sl = hsSlot(st, f);
     // 그 자리의 언어가 정해졌으면 그 언어만, 아니면 영상으로 가늠한 후보(처음 한 번 — 제목 언어를 구글에 묻느라 조금
     // 걸린다). 다른 자리가 정한 언어는 뒤로 — 중국어 줄이 중국어로 정해졌으면 아래 줄은 다른 후보부터 읽어 본다.
     if (!st.cands) st.cands = await hsGuessLangs(st.key).catch(() => [...RC.hardsub.fallback]);
@@ -10269,6 +10282,12 @@
         }
         if (!j || !j.ocr) return failed();
         hsFails = 0;
+        // 2초 늦춰 보여 주는 줄(seg) — 글자 읽기가 끝났으면 다음 줄을 바로 읽게 비켜 준다. 이 줄은 번역이 올 때까지 '읽는 중'
+        // (seg.reading)으로 남아 다시 읽지 않는다. 예전에는 번역(구글 0.3~1.5초, 가끔 3초)까지 끝나야 다음 줄을 읽어, 대사가
+        // 쉬지 않고 이어지면 줄이 밀려 2초를 다 쓰고 — 늦게 읽은 줄은 화면이 이미 지나가 버려졌다(2026-12-10 유쿠 疾风劲草 3배속
+        // 10분: 잘 읽은 줄 가운데 是情報人員·對待叛徒·你要去大陸了·有没有漏带东西·顺路给从文送过去 … 수십 줄이 안 뜸).
+        const apart = !!(seg && st.vd && typeof st.vd === 'object');
+        if (apart) land();
         let good = hsAccept(j);
         sl.n++;
         if (good) {
@@ -10323,15 +10342,18 @@
           sl.votes = {};
           sl.bad = 0;
         }
-        st.read = { ...f, text: j.text, ko, good };
-        st.busy = false;
+        // 번역이 따로 오면(apart) 늦게 시작한 읽기의 답이 먼저 올 수 있다 — 더 늦게 시작한 읽기가 적어 둔 st.read 는 덮지 않고,
+        // 이 줄 칸(seg)에는 늘 이 읽기의 것(mine)을 붙인다(st.read 를 붙였더니 앞 줄 칸에 뒤 줄 번역이 붙어 앞 줄이 안 떴다)
+        const mine = { ...f, text: j.text, ko, good, at };
+        if (!(apart && st.read && st.read.at > at)) st.read = mine;
+        if (!apart) land();
         // 늦추기를 켜기 전에 읽기 시작한 줄(자막 같은 줄이 처음 보인 순간 늦추기를 켠다) — 그새 줄 목록에 적힌 같은 줄에 붙인다
         if (!seg && st.vd && typeof st.vd === 'object' && st.seg && !st.seg.read && (hsSame(st.seg.f, f) || hsSame(st.seg.last, f))) seg = st.seg;
         if (seg) {
           // 같은 줄(이 토막의 앞 읽기, 이어 붙은 앞 토막)을 조금 다르게 읽었으면 앞 번역 그대로 — 줄 가운데서 번역이 바뀌지 않게
           const p = st.vd && typeof st.vd === 'object' && good ? hsPrevPart(st, seg) : null;
           const keep = [seg.read, p && p.read].find((x) => x && x.good && hsTextClose(x.text, j.text));
-          seg.read = (good && keep) || (!good && seg.read && seg.read.good && seg.read) || st.read; // 잘 읽은 줄을 못 읽은 것으로 덮지 않는다
+          seg.read = (good && keep) || (!good && seg.read && seg.read.good && seg.read) || mine; // 잘 읽은 줄을 못 읽은 것으로 덮지 않는다
           seg.reading = false;
           seg.crop = null;
         }
@@ -10339,7 +10361,7 @@
         if (st.vd && typeof st.vd === 'object') return; // 늦춰 보여 주는 중 — 띄우기는 보이는 화면 시각에 맞춰(hsRenderDelayed)
         // 줄이 번역보다 먼저 사라졌어도(1~2초짜리 자막) 방금까지 보이던 줄이면 띄운다 — hsRender 가 잠깐 더 둔다.
         // 예전에는 늦게 온 번역을 버려서, 짧은 대사가 이어지는 장면은 읽어 놓고도 한 줄도 못 보였다.
-        if (good && ko && st.on && !(st.seen && hsSame(st.seen, f)) && Date.now() - st.readAt < 2500) hsShow(st, st.read);
+        if (good && ko && st.on && !(st.seen && hsSame(st.seen, f)) && Date.now() - st.readAt < 2500) hsShow(st, mine);
         hsRender();
       },
       onerror: failed,
@@ -10420,10 +10442,11 @@
     if (st.on && !st.vd && Date.now() > (st.vdNext || 0)) vdStart(st);
     // 짧게 스쳐 한 번만 보인 줄 — 처음 본 순간 잘라 둔 그림으로 읽는다(앞 읽기가 끝난 뒤). 보이는 화면이 이미 지나간 줄,
     // 밀린 것(어수선한 장면에서 가운데 짧은 무늬가 줄줄이 잡힐 때)은 버린다 — 늦게 읽어 봐야 띄울 때가 없다.
-    if (late && !st.busy && st.wait && st.wait.length) {
+    if (late && st.wait && st.wait.length && (!st.busy || hsJump(st))) {
       const seen = st.vd.shownMt;
       st.wait = st.wait.filter((s) => !s.read && !s.reading && !(seen != null && s.b + RC.video.hsShowMaxMs < seen)).slice(-4);
-      const sg = st.wait.shift();
+      const i = st.busy ? st.wait.findIndex((s) => hsJump(st, s.f)) : 0;
+      const sg = i >= 0 ? st.wait.splice(i, 1)[0] : null;
       if (sg) hsRead(st, sg.f, sg, sg.crop);
     }
     // 2분 넘게 자막을 한 줄도 못 읽은 영상(박힌 자막이 없는 영상)은 2초에 한 번만 본다.
@@ -10486,8 +10509,19 @@
     if (!st.vd && st.same >= 2 && !dubMayOwn(v) && Date.now() > (st.vdNext || 0)) vdStart(st);
     // 늦추는 중에는 줄마다 한 번: 이미 읽었거나 읽는 줄은 다시 안 읽는다(다른 줄을 읽어 st.read 가 바뀌어도)
     const done = late && st.seg && (st.seg.reading || (st.seg.read && st.seg.read.good));
-    if (st.same >= 2 && !st.busy && !done && !(st.read && hsSame(f, st.read))) hsRead(st, f, late ? st.seg : null);
+    if (st.same >= 2 && (!st.busy || hsJump(st, f)) && !done && !(st.read && hsSame(f, st.read))) hsRead(st, f, late ? st.seg : null);
     hsRender();
+  }
+
+  // 2초 늦춰 보여 주는 동안, 글자 읽기가 언어를 못 정한 자리(크레딧·화면 속 글씨) 하나만 읽는 중이면 자막 자리(언어를 정한
+  // 자리)의 줄은 기다리지 않고 함께 읽는다(f 없이 부르면: 그런 처지인가만). 2026-12-10 유쿠 疾风劲草 2화 3배속: 오프닝 크레딧과
+  // 화면 속 큰 글씨를 여러 언어로 읽느라(한 번에 0.3~1.1초) 바로 뒤 대사 줄들이 줄을 서 늦게 읽혀 18줄이 안 떴다.
+  // 도우미는 언어(모델)마다 따로 된 인식기라 중국어 자막과 다른 언어 시도는 동시에 돈다.
+  function hsJump(st, f = null) {
+    if (!(st.vd && typeof st.vd === 'object') || st.flying !== 1 || st.loose !== 1) return false;
+    if (!f) return true;
+    const sl = hsSlot(st, f, false);
+    return !!(sl && sl.lang);
   }
 
   // 2초 늦춰 보여 주는 동안: 지금(진짜 영상 = 보이는 화면보다 2초 앞) 보이는 줄로 줄 목록(st.tl)을 이어 적는다.
@@ -10982,7 +11016,17 @@
       ykListen();
       setInterval(ykTick, 400);
     }
-    setInterval(hsTick, RC.video.hsEveryMs);
+    // 영상 시각으로 hsEveryMs 마다 본다 — 3배속이면 3배 자주(예전에는 늘 0.25초라 3배속에서는 영상 0.75초에 한 번만 보아,
+    // 1~2초짜리 줄은 한두 번 스치고 지나갔다. 줄 잇기(hsLinked)·짧은 줄 두기도 영상 시각 기준이라 이제 배속과 상관없이 같다).
+    const hsLoop = () => {
+      try {
+        hsTick();
+      } finally {
+        const rate = hs && hs.v && hs.v.playbackRate > 1 ? Math.min(4, hs.v.playbackRate) : 1;
+        setTimeout(hsLoop, Math.max(60, RC.video.hsEveryMs / rate));
+      }
+    };
+    hsLoop();
     // 넘기면 앞 영상이 멈춘다 — 다음 liveTick(0.7초)을 기다리지 않고 그 영상의 실시간 자막을 바로 내린다.
     document.addEventListener('pause', (e) => e.target === liveVideo && liveHide(), true);
     try {

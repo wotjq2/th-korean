@@ -1255,7 +1255,7 @@ function hsDeyellow(px) {
   return px;
 }
 
-function hsBinarize(px, w, h, rows, vh, core, margin = 0, want = 1) {
+function hsBinarize(px, w, h, rows, vh, core, margin = 0, want = 1, wd = 28) {
   const hist = new Array(256).fill(0);
   let n = 0;
   const hr = core || rows;
@@ -1276,7 +1276,7 @@ function hsBinarize(px, w, h, rows, vh, core, margin = 0, want = 1) {
     }
   }
   const ink = hsInk(px, w, h, {
-    white: Math.max(150, Math.min(235, top - 28)),
+    white: Math.max(150, Math.min(235, top - wd)),
     satMax: 70,
     drop: 70,
     maxS: Math.max(3, Math.round(vh * 0.045)),
@@ -1809,6 +1809,10 @@ async function hsLmFix(text, kind) {
 // 앞에서부터 읽어 그 언어 자막으로 받아들일 만하고 아주 또렷하면(88) 거기서 그만, 아니면 받아들일 만한 것 중 가장 확신하는 쪽
 // (첫 후보는 +8 — 영상이 그 언어라는 증거가 있다).
 // 답: {ocr: 1, text, conf, lang, ok, lines}
+const HS_HAN_SMALL = 26; // 한자 띠 한 줄 높이(화소)가 이보다 작으면 키워 읽는다(아래 view.han)
+const HS_HAN_TO = 60;
+const HS_HAN_WD = 80;
+
 async function hardsub(text) {
   const j = JSON.parse(text);
   const w = j.w | 0, h = j.h | 0;
@@ -1825,10 +1829,22 @@ async function hardsub(text) {
   let native = null;
   let big = null;
   const view = {
-    // 한자: 원래 크기, 띠(없으면 줄)만, 둘레 0.3줄
+    // 한자: 원래 크기, 띠(없으면 줄)만, 둘레 0.3줄. 띠 한 줄이 HS_HAN_SMALL 화소 아래인 작은 글자(480P 이하 영상)는
+    // HS_HAN_TO 로 키우고 흰색 기준을 HS_HAN_WD 만큼 낮춘다 — 가는 글꼴은 압축에 번져 획 한가운데도 가장 밝은 흰색보다
+    // 한참 어두워, 원래 기준(28)으로는 획이 끊겨(情 의 忄 가 통째로 빠짐) 엉뚱한 글자가 됐다(2026-12-10 유쿠 疾风劲草 480P:
+    // '你是否为境外情报机构或个人' → '你是再為鹿外十授机要或個人'). 시험: 유쿠 480P 24줄 정확 0 → 23, 글자 오류 65.8% → 1.1%,
+    // 자막 아닌 띠 26 오검출 0 그대로 · 예전 드라마 28줄(원래 크기) 그대로 · 그 28줄을 0.6/0.5/0.4배로 줄이면 글자 오류
+    // 33.6/39.9/78.0% → 21.1/19.3/37.7%. 큰 글자에 이 기준을 쓰면 오히려 나빠진다(6.3% → 10.8%) — 작은 글자에만.
     han: (r) => {
-      native = native || hsBinarize(px, w, h, rows1, vh, core1, 0, n);
-      return native(r || band, Math.max(2, Math.round(lh1 * 0.3)), !!r); // r = 여러 줄 중 한 줄
+      if (!native) {
+        const u = lh1 < HS_HAN_SMALL ? Math.min(3, HS_HAN_TO / lh1) : 1;
+        if (u > 1) {
+          const up = hsUpscale(px, w, h, u);
+          const bin = hsBinarize(up.px, up.w, up.h, span(j.rows, u, up.h) || [0, up.h], vh * u, span(j.core, u, up.h), 0, n, HS_HAN_WD);
+          native = { u, bin, band: span(band, u, up.h) };
+        } else native = { u: 1, bin: hsBinarize(px, w, h, rows1, vh, core1, 0, n), band };
+      }
+      return native.bin(r || native.band, Math.max(2, Math.round(lh1 * native.u * 0.3)), !!r); // r = 여러 줄 중 한 줄(이미 키운 그림 기준)
     },
     // 다른 글자: 띠 한 줄이 40 화소 아래면 키우고, 그림 전체(가나·한글은 띠만) + 흰 여백 0.4줄
     // clip: 여러 줄 중 한 줄을 자르되 덩어리 걸러내기(split) 없이 범위 밖만 잘라 낸다(아랫줄 다시 읽기 — hsReadAs)

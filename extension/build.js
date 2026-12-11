@@ -259,6 +259,10 @@ async function main() {
   if (TEST_BG_PRELUDE) {
     fs.writeFileSync(path.join(OUT, 'background.js'), fs.readFileSync(path.resolve(TEST_BG_PRELUDE), 'utf8') + '\n' + fs.readFileSync(path.join(SRC, 'background.js'), 'utf8'));
   }
+  // 자동 학습 공간의 '모으기'(2026-12-11): 만든이의 PC 용 판(dist)에만. 웹스토어판·시험판에는 절대 넣지 않는다(아래에서 한 번 더 본다).
+  const collector = path.join(ROOT, '.dev-tools', 'learn', 'collect.js');
+  const collect = !STORE && !TEST_OUT && fs.existsSync(collector);
+  if (collect) fs.copyFileSync(collector, path.join(OUT, 'collect.js'));
   const locales = readLocales();
   fs.rmSync(path.join(OUT, '_locales'), { recursive: true, force: true });
   for (const [loc, v] of Object.entries(locales)) {
@@ -333,12 +337,14 @@ async function main() {
         run_at: 'document_start',
         world: 'MAIN',
       },
+      ...(collect ? [{ matches: ['https://www.youtube.com/*', 'https://m.youtube.com/*', 'https://*.youku.tv/*', 'https://*.youku.com/*'], js: ['collect.js'], run_at: 'document_start' }] : []),
     ],
     // 사진 글자 읽기 엔진 — 페이지 안의 인식기(worker)가 이 파일들을 불러 쓴다.
     web_accessible_resources: [{ resources: ['tesseract/*'], matches: ['http://*/*', 'https://*/*'] }],
   };
   fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   checkNoRemoteCode(OUT);
+  if ((STORE || TEST_OUT) && (fs.existsSync(path.join(OUT, 'collect.js')) || JSON.stringify(manifest).includes('collect.js'))) throw new Error('웹스토어판·시험판에 모으기(collect.js)가 들어갔습니다');
 
   console.log(`${NAME} ${h.version} → ${OUT}${STORE ? ' (웹스토어판: 개발용 key 없음)' : ''}`);
   console.log(`  content.js ${(Buffer.byteLength(content) / 1024).toFixed(0)} KB, 접속 주소 ${hosts.length}개, 함께 넣은 파일: ${vendored.join(', ') || '없음'}`);

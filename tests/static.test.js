@@ -57,7 +57,15 @@ test('빌드가 복사하는 확장 파일이 다 있다', () => {
   assert.ok(list, 'build.js 의 복사 목록을 못 찾음');
   for (const f of list.match(/'[^']+'/g).map((x) => x.slice(1, -1))) assert.ok(fs.existsSync(p('extension/src', f)), f);
   // content.js 는 복사하지 않고 빌드가 만든다(gm.js + 스크립트) — 1.36.3 부터 따로 된 content_scripts 칸에 있다
-  for (const m of build.matchAll(/js: \['([^']+)'\]/g)) if (m[1] !== 'content.js') assert.ok(fs.existsSync(p('extension/src', m[1])), m[1]);
+  // collect.js(자동 학습 공간의 모으기)는 저장소에 없고 만든이의 PC 용 판에만 들어간다(아래 시험)
+  for (const m of build.matchAll(/js: \['([^']+)'\]/g)) if (m[1] !== 'content.js' && m[1] !== 'collect.js') assert.ok(fs.existsSync(p('extension/src', m[1])), m[1]);
+});
+
+// 2026-12-11: 이 PC 에서만 자막을 모으는 조각(collect.js)이 쓰는 사람들의 판에 섞이면 안 된다
+test('모으기(collect.js)는 웹스토어판·시험판에 들어가지 않는다', () => {
+  const build = fs.readFileSync(p('extension/build.js'), 'utf8');
+  assert.match(build, /const collect = !STORE && !TEST_OUT && /);
+  assert.match(build, /if \(\(STORE \|\| TEST_OUT\) && .*collect\.js.*throw new Error/);
 });
 
 // 1.36.4: 처음 설치 때 '내 언어' 를 고르는 background.js 의 목록과 확장 창(popup.js)의 목록이 같아야 한다

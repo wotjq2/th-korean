@@ -970,6 +970,7 @@
       koPrep: rcKoPrep(j.koPrep),
       koPost: rcKoPost(j.koPost),
       receive: rcReceive(j.receive),
+      learn: rcReceive(j.learn, true), // 배운 말 표 — 꼴은 receive 와 같고, 내 언어 자리의 '*' 은 모든 내 언어 공통
       report: rcReport(j.report),
       speech: rcSpeech(j.speech),
     };
@@ -1019,11 +1020,11 @@
   }
 
   // 받는 말 표(1.38.0): { 내 언어: { 원문 언어: 용어집 저장소의 파일 } } — receiveOne 위 설명. 파일 이름은 글자·숫자·./_- 와 .txt 만.
-  function rcReceive(o) {
+  function rcReceive(o, any = false) {
     const out = {};
     if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
     for (const [to, m] of Object.entries(o)) {
-      if (!RC_LANG.test(to) || !m || typeof m !== 'object' || Array.isArray(m)) continue;
+      if (!(RC_LANG.test(to) || (any && to === '*')) || !m || typeof m !== 'object' || Array.isArray(m)) continue;
       for (const [from, f] of Object.entries(m)) {
         if (!RC_LANG.test(from) || typeof f !== 'string' || !/^[\w./-]{1,80}\.txt$/.test(f) || f.includes('..')) continue;
         (out[to] = out[to] || {})[from] = f;
@@ -2507,8 +2508,15 @@
   // 이름은 예전 그대로지만 '내 언어'(MY)로 옮긴다. 한국어가 아니면 고정 용어(태국어→한국어)·AI(한국어 지시문)는 건너뛴다.
   // from: 원문 언어를 알면(화면 자막의 로마자 언어 등) — 기본은 구글이 알아본다.
   // opt.talk: 사람이 하는 말(영상 자막·메신저·번역 도우미) — 번역기가 옮긴 값만 koPost 로 다듬는다(저장본은 다듬지 않은 그대로).
+  // opt.learn: koPost 는 빼고 배운 말 표만(태국어 말 — 다듬기는 chatFixKorean 이 맡는다). talk 이면 배운 말 표도 쓴다.
+  // opt.lang: 구글에는 알아보게 두되(from = 'auto') 표를 고를 때 쓸 원문 언어 — 유튜브 자막의 언어. 글자만으로는 모르는 언어
+  // (로마자·키릴·아랍·데바나가리 — 영어·베트남어·러시아어·힌디어 …)는 이것이 없으면 받는 말 표·배운 말 표를 못 썼다(2026-12-11).
   async function translateToKorean(texts, from = 'auto', opt = {}) {
-    const post = opt && opt.talk ? koPost : (s) => s;
+    const polish = opt && opt.talk ? koPost : (s) => s;
+    const langOf = (t) => (from && from !== 'auto' ? from : (opt && opt.lang && (chatScriptLang(t) || opt.lang)) || 'auto');
+    const learned = opt && (opt.talk || opt.learn) ? await Promise.all(texts.map((t) => learnFor(t, langOf(t)))) : [];
+    if (learned.some(Boolean)) texts = texts.map((t, i) => (learned[i] ? learned[i].prep(t) : t));
+    const post = (s, i) => polish(learned[i] ? learned[i].post(s) : s);
     const result = new Array(texts.length);
     const pending = [];
     const pinned = MY_KO ? { ...SEED_PAGE_GLOSSARY, ...cfg.pageGlossary } : {};
@@ -2522,22 +2530,39 @@
       open.push(i);
     });
     // 문장 용어집(사람이 고른 말)이 그다음 — 구글 저장본보다 먼저라 용어집이 고쳐지면 바로 따라간다(phraseMine 위 설명)
-    const phrased = await Promise.all(open.map((i) => phraseMine(texts[i], from)));
+    const phrased = await Promise.all(open.map((i) => phraseMine(texts[i], langOf(texts[i]))));
+    const ai = MY_KO && usesAI(cfg.pageEngine) && aiKey();
+    const puts = []; // 배운 말 표의 한국어를 넣어 묻는 줄(learnNow 의 put): [자리, 물을 글]
     open.forEach((i, k) => {
       if (phrased[k]) {
         result[i] = phrased[k];
         return;
       }
+      if (learned[i] && learned[i].put && !ai) puts.push([i, learned[i].put(texts[i])]);
       const hit = cacheGet(texts[i], MY);
-      if (hit !== undefined) result[i] = post(hit);
+      if (hit !== undefined) result[i] = post(hit, i);
       else pending.push(i);
     });
-    if (!pending.length) return result;
+    const putAsk = new Map(); // 원문 언어(구글 코드) → 물을 글들. 한국어가 섞인 글이라 언어를 알아보게 두지 않는다
+    for (const [i, q] of puts) if (cacheGet(q, MY) === undefined) putAsk.set(learned[i].mt, (putAsk.get(learned[i].mt) || new Set()).add(q));
+    const usePuts = () => {
+      for (const [i, q] of puts) {
+        const out = cacheGet(q, MY);
+        if (out !== undefined && learned[i].kept(q, out, cacheGet(texts[i], MY))) result[i] = post(out, i);
+      }
+      return result;
+    };
+    if (!pending.length && !putAsk.size) return usePuts();
+    const putDone = Promise.all([...putAsk].map(async ([mt, set]) => {
+      const qs = [...set];
+      const got = await freeTranslateMany(qs, mt, MY).catch(() => []);
+      qs.forEach((q, k) => got[k] && got[k] !== q && cacheSet(q, MY, got[k]));
+    }));
 
     const pendingTexts = pending.map((i) => texts[i]);
     let translated = null;
 
-    if (MY_KO && usesAI(cfg.pageEngine) && aiKey()) {
+    if (ai) {
       try {
         translated = [];
         for (let i = 0; i < pendingTexts.length; i += 20) {
@@ -2551,19 +2576,20 @@
     }
 
     if (!translated) {
-      translated = await freeTranslateMany(pendingTexts, from, MY);
+      translated = pendingTexts.length ? await freeTranslateMany(pendingTexts, from, MY) : [];
     }
+    await putDone;
 
     pending.forEach((originalIndex, k) => {
       const value = translated[k];
       if (value && value !== texts[originalIndex]) {
         cacheSet(texts[originalIndex], MY, value);
-        result[originalIndex] = post(value);
+        result[originalIndex] = post(value, originalIndex);
       } else {
         result[originalIndex] = value || null;
       }
     });
-    return result;
+    return usePuts();
   }
 
   const SEARCH_FREE_TIMEOUT = 6000; // 검색은 사람이 기다리는 중이라 페이지 번역보다 짧게 끊는다
@@ -2578,7 +2604,7 @@
     const trimmed = normKey(korean);
     // 내 언어가 한국어가 아니면 용어집(한국어=태국어)은 맞지 않는다 — 구글로 내 말 → 태국어.
     if (!MY_KO) {
-      const crossed = await crossLookup(trimmed, MY2, 'th');
+      const crossed = await crossLookup(trimmed, myId(), 'th');
       if (crossed) return { thai: crossed, via: '사전' };
       const hit = cacheGet(MY + '>' + trimmed, 'th');
       if (hit) return { thai: hit, via: '저장' };
@@ -7077,6 +7103,7 @@
           langGlossaryMaps.delete(file);
           phraseRevs.delete(file); // 문장 교차 표도 새 사본으로(phraseCross)
           receiveMaps.delete(file); // 받는 말 표도(receiveOne)
+          for (const k of [...learnMaps.keys()]) if (k.endsWith('|' + file)) learnMaps.delete(k); // 배운 말 표도(learnFor)
         }
       } catch {
         if (!store) return null; // 처음인데 못 받았다 — 이번엔 구글 번역만
@@ -7277,6 +7304,8 @@
   // 출발 언어: 알려 준 언어(자막·사진 글자 언어) → 글자(한자·키릴·데바나가리…). 로마자인데 언어를 모르면 쓰지 않는다
   // (pan 이 영어인지 스페인어인지 모른다). 태국어는 제 길(chatThaiWhole·dubFromGlossary)이 따로 있어 뺀다.
   const PHRASE_LANG_ALIAS = { 'zh-hant': 'zh-TW', 'zh-tw': 'zh-TW', 'zh-hk': 'zh-TW', 'zh-hans': 'zh', 'zh-cn': 'zh', iw: 'he', fil: 'tl', in: 'id' };
+  // 용어집·표에서 쓰는 내 언어 이름. MY2(앞 두 글자)로 찾으면 번체 사용자(zh-TW)에게 간체 용어집의 말이 나왔다(2026-12-11 찾음).
+  const myId = () => (MY_KO ? 'ko' : PHRASE_LANG_ALIAS[MY.toLowerCase()] || MY2);
   const PHRASE_KO_END = /(요|다|어|아|야|지|니|냐|까|죠|네|래|자|라|해|줘|봐|워|와|돼|대|군|구나|거든|잖아|게|걸|데|고|나|가|세요)$/;
   function phraseLangOf(text, from) {
     const f = String(from || '').toLowerCase();
@@ -7330,9 +7359,156 @@
     if (tail && !/[!！…?？]$/.test(out)) out += tail[0].trim();
     return out;
   }
+  // 배운 말 표(1.38.2, 2026-12-11 사용자: "학습방법이 되야 … 영상이 수천개이면 수천개를 일일이 다 작업해야 되는거자나"): 사람 자막과
+  // 구글을 견줘 구글이 늘 틀리는 '표현' 을 PC 에서 배워(.dev-tools/learn — 30개 언어 같은 도구, 배울 때 쓰지 않은 줄로 검증) 용어집
+  // 저장소의 파일로 둔다(config.json learn[내 언어][원문 언어]). 줄 통째(받는 말 표)가 아니라 줄 속의 말이라 처음 보는 영상에도 듣는다.
+  //   '岳父|시아버지=장인어른'  원문에 岳父 가 있으면 번역의 시아버지 → 장인어른(조사도 맞춘다: 시아버지가 → 장인어른이)
+  //                           틀린 말이 여럿이면 쉼표로: '机长|선장,엔지니어=기장'
+  //   '医学院=>의대'           원문의 그 말 자리에 한국어를 넣어 묻는다(구글은 대개 그대로 살려 문장을 만든다) — 답에 그 말이
+  //                           살아 있을 때만 쓰고, 없으면(문장을 통째로 잃는 일이 있다) 원래 글로 옮긴 것
+  //   '受之有愧=不配'          구글에 묻기 전에 원문의 말을 구글이 아는 같은 뜻의 말로
+  // 모든 내 언어 공통 표(learn['*'][원문 언어], 2026-12-11 사용자: "모든 언어는 공통으로 해야되 … 전 세계 다른 나라 언어를 모르는
+  // 사람을 위한"): 구글은 거의 영어를 거쳐 옮겨서(地雷 → mine → 광산·鉱山·mỏ·เหมือง) 잘못이 어느 내 언어에서나 같은 자리에서
+  // 난다. 그래서 헷갈리지 않는 영어를 넣어 물으면 한 번 배운 것을 모든 내 언어가 쓴다:
+  //   '我姐=>my older sister'          여동생·妹·em gái → 누나·姉·chị gái
+  //   '少校=>army major !th,ja'        느낌표 뒤의 내 언어에서는 쓰지 않는다(그 언어로는 더 나빠지던 것)
+  // 내 언어의 표(learn[내 언어])에 같은 말이 있으면 그쪽이 이긴다. 중국어끼리(간체·번체·광둥어)는 글자만 바꾸면 되니 쓰지 않는다.
+  const learnMaps = new Map(); // '내 언어|파일' → Promise<[규칙]>
+  const LEARN_ZH = /^(zh|zh-TW|yue)$/;
+  // 원문 언어. 한국어는 언어 목록(config languages — 한국어 사용자가 고르는 것)에 없지만, 다른 나라 사람에게는 원문이다.
+  function learnSrc(text, from) {
+    const src = phraseLangOf(text, from);
+    if (src) return src;
+    const f = String(from || '').toLowerCase();
+    return /^ko\b/.test(f && f !== 'auto' ? f : String(chatScriptLang(text) || '')) ? { id: 'ko', mt: 'ko' } : null;
+  }
+  const LEARN_NOSPACE = /^(ja|zh|zh-TW|yue|th|lo|km|my)$/; // 띄어 쓰지 않는 글 — 낱말 경계를 보지 않는다
+  const rxEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const LEARN_JOSA = '에게서|한테서|으로서|으로써|이라고|이라는|이에요|이니까|이지만|이잖아|이라면|에서는|에게는|한테는|입니다|입니까|까지|부터|에게|한테|에서|으로|로서|로써|라고|라는|예요|이야|이다|이지|이죠|이랑|이나|이요|이라|이고|처럼|보다|마저|조차|밖에|지만|잖아|라면|니까|은|는|이|가|을|를|의|에|도|만|와|과|로|야|아|다|지|죠|랑|나|요|라|고|께';
+  // 하다·되다가 붙은 말(항복했습니까 → 자수했습니까)은 꼬리를 그대로 둔다
+  const LEARN_VERB = '(?:하|해|했|한|할|합|함|되|돼|됐|된|될|됩|당하|당해|당했|당한|당할|시키|시켜|시켰|시킨|시킬)[가-힣]*';
+  // 조사를 새 말의 받침에 맞춘다(시아버지가 → 장인어른이, 리더로 → 형으로)
+  function koJosaFix(noun, rest) {
+    const c = noun.charCodeAt(noun.length - 1) - 0xac00;
+    if (c < 0 || c >= 11172 || !rest) return rest;
+    const fin = c % 28;
+    const ro = /^으?로/.exec(rest);
+    if (ro) return (fin === 0 || fin === 8 ? '로' : '으로') + rest.slice(ro[0].length);
+    for (const [a, b] of [['이에요', '예요'], ['이라고', '라고'], ['이라는', '라는'], ['이라면', '라면'], ['이니까', '니까'], ['이지만', '지만'], ['이잖아', '잖아'],
+      ['이랑', '랑'], ['이나', '나'], ['이야', '야'], ['이다', '다'], ['이지', '지'], ['이죠', '죠'], ['이고', '고'], ['이라', '라'], ['은', '는'], ['이', '가'], ['을', '를'], ['과', '와'], ['아', '야']]) {
+      if (fin === 0 && rest.startsWith(a)) return b + rest.slice(a.length);
+      if (fin > 0 && !rest.startsWith(a) && rest.startsWith(b) && /^(예요|라고|라는|라면|랑|야|는|가|를|와)/.test(rest)) return a + rest.slice(b.length);
+    }
+    return rest;
+  }
+  function learnRules(text, lang, to, common = false) {
+    const bound = !LEARN_NOSPACE.test(lang);
+    const boundTo = !LEARN_NOSPACE.test(to);
+    const out = [];
+    for (const line of String(text || '').split('\n')) {
+      const t = line.trim();
+      const i = t.lastIndexOf('=');
+      if (!t || t.startsWith('#') || i <= 0) continue;
+      const [x, bad = ''] = t.slice(0, i).split('|').map((p) => p.trim().normalize('NFC'));
+      const put = t[i + 1] === '>';
+      let good = t.slice(i + (put ? 2 : 1)).trim();
+      if (common) {
+        if (!put) continue; // 공통 표는 영어를 넣어 묻는 줄만
+        const no = /\s+!([\w,-]+)$/.exec(good);
+        if (no) {
+          if (no[1].split(',').includes(to)) continue;
+          good = good.slice(0, no.index).trim();
+        }
+      }
+      const wrong = bad.split(',').map((w) => w.trim()).filter(Boolean);
+      if (!x || !good) continue;
+      const low = x.toLowerCase();
+      out.push({
+        low, x, good, put, common,
+        // 정규식은 그 말이 든 줄을 처음 만났을 때 만든다
+        // (한국어 원문은 뒤에 조사가 붙는다: 언니가 — 앞만 낱말 경계)
+        src: () => new RegExp(lang === 'ko' ? `(?<![가-힣])${rxEsc(x).replace(/ +/g, '\\s*')}(?=(?:${LEARN_JOSA})*(?![가-힣]))`
+          : bound ? `(?<![\\p{L}\\p{M}\\p{N}])${rxEsc(x).replace(/ +/g, '\\s+')}(?![\\p{L}\\p{M}\\p{N}])` : rxEsc(x), 'giu'),
+        into: common && !bound ? ` ${good} ` : good, // 붙여 쓰는 글에 영어를 넣을 때는 띄운다
+        fix: !wrong.length
+          ? null
+          : to === 'ko'
+            ? (s) => s.includes(good) ? s : s.replace(new RegExp(`(?<![가-힣])(?:${wrong.map((w) => rxEsc(w).replace(/ +/g, '\\s*')).join('|')})(님)?(들)?(${LEARN_VERB}|(?:${LEARN_JOSA})*)(?![가-힣])`, 'gu'), (m, nim, pl, rest) => {
+                const w = nim && !good.endsWith('님') ? good + nim : good;
+                return w + (pl || '') + (pl ? rest : koJosaFix(w, rest));
+              })
+            : (s) => { // 다른 내 언어: 띄어 쓰는 글은 낱말째(대소문자 무시), 맞는 말이 이미 있으면 그대로
+                if (s.toLowerCase().includes(good.toLowerCase())) return s;
+                const any = wrong.map((w) => rxEsc(w).replace(/ +/g, '\\s+')).join('|');
+                const rx = boundTo ? `(?<![\\p{L}\\p{M}\\p{N}])(?:${any})(?![\\p{L}\\p{M}\\p{N}])` : `(?:${any})`;
+                return s.replace(new RegExp(rx, 'giu'), (m) => (/^\p{Lu}/u.test(m) ? good.charAt(0).toUpperCase() + good.slice(1) : good));
+              },
+      });
+    }
+    return out.sort((a, b) => b.x.length - a.x.length); // 긴 말 먼저(岳父母 → 岳父)
+  }
+  function learnMap(file, lang, to, common = false) {
+    const key = `${to}|${file}`;
+    if (!learnMaps.has(key)) {
+      learnMaps.set(key, (async () => {
+        await langGlossaryMap(file); // 받기·1시간마다 새로 받기는 언어별 용어집과 같은 길
+        const store = await gmLazyGet(`langGlossary:${file}`, null);
+        return learnRules(store && store.text, lang, to, common);
+      })().catch(() => []));
+    }
+    return learnMaps.get(key);
+  }
+  // 이 줄에 쓸 배운 말: { prep(원문) → 구글에 물을 글, post(물은 글, 번역) → 다듬은 번역 } — 없으면 null.
+  async function learnNow(text, from) {
+    const t = String(text || '').normalize('NFC');
+    const to = myId();
+    const src = t.trim() ? learnSrc(t, from) : null;
+    if (!src || src.id === to) return null;
+    const own = (RC.learn[to] || {})[src.id];
+    const all = !(LEARN_ZH.test(to) && LEARN_ZH.test(src.id)) && (RC.learn['*'] || {})[src.id];
+    if (!own && !all) return null;
+    const low = t.toLowerCase();
+    const [mine, every] = await Promise.all([own ? learnMap(own, src.id, to) : [], all ? learnMap(all, src.id, to, true) : []]);
+    const hits = (list) => list.filter((r) => low.includes(r.low) && r.src().test(t));
+    const rules = hits(mine);
+    for (const r of hits(every)) if (!rules.some((m) => m.low.includes(r.low))) rules.push(r); // 내 언어의 표가 이긴다
+    rules.sort((a, b) => b.x.length - a.x.length);
+    if (!rules.length) return null;
+    const swap = (s, list) => {
+      let o = s;
+      let used = '';
+      for (const r of list) {
+        if (used.includes(r.low)) continue; // 긴 말이 이미 바뀌었으면 그 속의 짧은 말은 그대로
+        const n = o.replace(r.src(), () => r.into);
+        if (n !== o) used += r.low + '\n';
+        o = n;
+      }
+      return o;
+    };
+    const puts = rules.filter((r) => r.put);
+    // 그냥 물은 답(plain)에 이미 그 말이 있으면 그대로 둔다. 넣은 말이 제대로 옮겨졌나: 내 언어의 말이면 답에 살아 있어야 하고, 공통 표의 영어면 영어로 남지 않아야 한다(영어 사용자는 반대).
+    // 로마자를 안 쓰는 내 언어면 덜 옮긴 로마자도 없어야 한다.
+    const fine = (r, out) => out.toLowerCase().includes(r.good.toLowerCase()) === (!r.common || to === 'en');
+    return {
+      mt: src.mt,
+      prep: (s) => swap(s, rules.filter((r) => !r.fix && !r.put)),
+      // 내 언어의 말(공통 표면 영어)을 넣어 물을 글(넣을 말이 없으면 null)과, 그 답을 써도 되는지
+      put: puts.length ? (s) => swap(s, puts) : null,
+      kept: (q, out, plain) => !!out && !(plain && puts.every((r) => !r.common && plain.includes(r.good))) && puts.every((r) => !q.includes(r.good) || fine(r, out)) && !(MY_SCRIPT && /[A-Za-z]{3}/.test(out)),
+      post: (ko) => {
+        let o = ko;
+        for (const r of rules) if (r.fix && typeof o === 'string') o = r.fix(o);
+        return o;
+      },
+    };
+  }
+  // 표를 처음 받느라 늦으면 기다리지 않는다(phraseMine 과 같다)
+  function learnFor(text, from, wait = 300) {
+    return Promise.race([learnNow(text, from).catch(() => null), new Promise((resolve) => setTimeout(() => resolve(null), wait))]);
+  }
   async function phraseMineNow(text, from) {
     const t = String(text || '').trim();
-    const to = MY_KO ? 'ko' : MY2;
+    const to = myId();
     const src = t && [...t].length <= PHRASE_MAX_LEN ? phraseLangOf(t, from) : null;
     if (!src || src.id === to) return '';
     const rf = (RC.receive[to] || {})[src.id] || '';
@@ -7363,7 +7539,7 @@
     // 내 언어가 한국어가 아니면 용어집(한국어=…)은 맞지 않는다 — 구글 번역(원문 언어는 구글이 알아본다: 영어 사용자가
     // 한국어를 섞어 써도 맞게. 내 언어로 못 박았더니 일본어 사용자의 '내일 봐요' 가 엉뚱한 태국어가 됐다 — 2026-11-05 시험).
     if (!MY_KO) {
-      const crossed = await crossLookup(value, MY2, lang.id);
+      const crossed = await crossLookup(value, myId(), lang.id);
       if (crossed) return { thai: crossed, via: '사전' };
       return { thai: await freeTranslateOne(value, 'auto', lang.mt || lang.id, { near: true }), via: freeLabel('번역') };
     }
@@ -8013,7 +8189,7 @@
     let got = [];
     try {
       // 태국어는 아래 chatFixKorean 이 다듬는다 — koPost 는 다른 언어만
-      got = await translateToKorean(pieces.flat(), d.from || 'auto', { talk: !(MY_KO && d.lang === 'th') });
+      got = await translateToKorean(pieces.flat(), d.from || 'auto', { talk: !(MY_KO && d.lang === 'th'), learn: true, lang: d.lang });
     } catch (e) {
       warnNote(`[${APP_NAME}] 더빙 번역 실패:`, e.message);
     }
@@ -8597,7 +8773,7 @@
       const lang = ttLang(cap);
       // 번역은 저장해 두는 번역(cache)에 남는다 — 그 영상을 틀면 dubTranslate 가 바로 꺼내 쓴다. 태국어는 다듬기를 거쳐
       // 다른 글로 묻기 때문에 미리 옮기지 않는다(용어집이라 빠르다).
-      if (cues.length && !ttMine(lang) && !(MY_KO && lang === 'th')) await translateToKorean(ttSentences(cues).map((s) => subPrep(s.src, lang)), lang);
+      if (cues.length && !ttMine(lang) && !(MY_KO && lang === 'th')) await translateToKorean(ttSentences(cues).map((s) => subPrep(s.src, lang)), lang, { talk: true });
     } catch {
       /* 그 영상을 틀 때 다시 받는다 */
     } finally {
@@ -10221,14 +10397,24 @@
     if (phrased) return phrased;
     text = subPrep(text, lang); // 속어·욕·상표·글자 인식 실수를 구글이 아는 말로(아래 SUB_PREP)
     if (MY_KO && usesAI(cfg.pageEngine) && aiKey()) return (await translateToKorean([text], from, { talk: true }))[0] || '';
-    const hit = cacheGet(text, MY);
-    if (hit) return koPost(hit);
-    const out = (await freeRaw(text, from, MY, 5000)).trim();
-    if (out && out !== text) {
-      cacheSet(text, MY, out);
-      return koPost(out);
+    const learned = await learnFor(text, lang); // 배운 말 표(learnNow 위 설명)
+    if (learned) text = learned.prep(text);
+    const ask = async (q, sl = from) => {
+      const hit = cacheGet(q, MY);
+      if (hit) return hit;
+      const out = (await freeRaw(q, sl, MY, 5000)).trim();
+      if (out && out !== q) cacheSet(q, MY, out);
+      return out;
+    };
+    const plain = ask(text);
+    if (learned && learned.put) {
+      plain.catch(() => {}); // 아래에서 다시 기다린다
+      const q = learned.put(text);
+      const out = q === text ? '' : await ask(q, learned.mt).catch(() => ''); // 둘을 함께 물어 늦어지지 않게
+      if (learned.kept(q, out, await plain.catch(() => ''))) return koPost(learned.post(out));
     }
-    return out;
+    const out = await plain;
+    return out && out !== text ? koPost(learned ? learned.post(out) : out) : out;
   }
 
   // seg: 2초 늦춰 보여 주는 동안 이 줄의 줄 목록 칸(hsTrack) — 읽은 것을 거기에도 적는다. crop0: 미리 잘라 둔 그림(짧게 스친 줄).
@@ -12881,7 +13067,7 @@
   async function chatKoreanToThai(text) {
     // 내 언어가 한국어가 아니면 용어집·한국어 말투 다듬기는 맞지 않는다 — 내 말 → 태국어 구글 번역.
     if (!MY_KO) {
-      const crossed = await crossLookup(text, MY2, 'th');
+      const crossed = await crossLookup(text, myId(), 'th');
       if (crossed) return { thai: crossed, via: '사전' };
       return { thai: (await freeTranslateOne(text, 'auto', 'th')).trim(), via: freeLabel('번역') };
     }
@@ -13912,7 +14098,7 @@
   async function chatDictLines(lines) {
     const out = new Map();
     const partner = chatPartnerLang();
-    const to = MY_KO ? 'ko' : MY2;
+    const to = myId();
     await Promise.all(
       lines
         .filter((l) => [...l].length <= PHRASE_MAX_LEN) // 낱말 표는 40자, 문장 교차는 120자까지(crossLookupNow)
@@ -13968,7 +14154,7 @@
       const restTh = rest.filter(thaiLine);
       const restOther = rest.filter((l) => !thaiLine(l));
       const [gotTh, gotOther] = await Promise.all([
-        restTh.length ? translateToKorean(restTh) : [],
+        restTh.length ? translateToKorean(restTh, 'auto', { learn: true }) : [],
         restOther.length ? translateToKorean(restOther, 'auto', { talk: true }) : [],
       ]);
       const byLine = new Map([...dict, ...restTh.map((l, i) => [l, gotTh[i]]), ...restOther.map((l, i) => [l, gotOther[i]])]);

@@ -206,6 +206,19 @@ test('유튜브: 자동 자막 언어로 말 언어를 가늠', () => {
   assert.equal(f(['ko'], null, ['']), 'ko'); // 손으로 단 자막이 다 내 언어
 });
 
+// 1.39.0: 자동 자막 없이 사람이 만든 내 언어 자막만 있는 영상은 '한국어일 수도' — 화면 자막 읽기는 계속 돌려, 박힌 외국어
+// 자막을 거듭 읽으면 외국 영상으로 바꿔 그 한국어 자막을 그대로 띄운다(쇼츠 d4nefXmRDyg: 한국 채널이 올린 중국 영상).
+test('유튜브: 사람이 만든 내 언어 자막만 있는 영상을 가려 둔다(자동 자막·다른 언어가 있으면 아님)', () => {
+  const f = load({ myLang: 'ko' }).peek('ytOnlyMyHuman');
+  assert.equal(f(['ko'], ['']), true);
+  assert.equal(f(['ko', 'ko-KR'], ['', '']), true);
+  assert.equal(f(['ko', 'en:asr'], ['', 'timing-optimized']), true); // 말과 상관없는 자동 자막은 빼고 본다
+  assert.equal(f(['ko:asr'], ['']), false); // 한국어 말 받아쓰기 — 진짜 한국어 영상
+  assert.equal(f(['ko', 'en'], ['', '']), false); // 다른 언어 자막도 있으면 말 언어는 따로 가늠한다
+  assert.equal(f([], []), false);
+  assert.equal(load({ myLang: 'th' }).peek('ytOnlyMyHuman')(['th'], ['']), true);
+});
+
 test('유튜브: 자막이 없으면 제목·채널 글자로(한글이 많으면 한국어 영상)', () => {
   const f = spoken('ko');
   assert.equal(f([], { title: 'MBC 뉴스 LIVE 오늘의 소식', author: 'MBCNEWS', keywords: [] }, []), 'ko');
@@ -462,4 +475,37 @@ test('한두 글자 줄 찾기: 위아래가 떨어진 한 글자(是)를 통째
   assert.equal(f.weak, true);
   assert.ok(f.ct <= 111 && f.cb >= 126, `글자 전체(110~126)를 띠로 — 띠 ${f.ct}~${f.cb}`);
   assert.equal(find(px, w, h, false), null, '늦추지 않을 때(짧은 줄 찾기 끔)는 예전처럼 없음');
+});
+
+// 1.39.0: 듣기 모델(Qwen3-ASR)이 모르는 말은 듣지 않는다 — 벵골어 영상 46QMHJmrqO4 를 힌디어로 받아 적어 엉뚱한 한국어가 떴다(2026-12-13)
+test('듣기: 제목 글자로 듣기 모델이 모르는 말을 가린다(데바나가리·로마자·한자는 모름)', () => {
+  const s = load({ myLang: 'ko' });
+  const f = s.peek('earScriptLang'), can = s.peek('EAR_CAN');
+  const lang = (title, author = '') => f({ title, author, keywords: [] });
+  assert.equal(lang('জানুয়ারীতেই মুক্তি পাবে শাবনূর অভিনীত শেষ চলচ্চিত্র', 'News Cinema'), 'bn');
+  // 영어 태그가 많아도 제목으로 본다(46QMHJmrqO4)
+  assert.equal(f({ title: 'জানুয়ারীতেই মুক্তি পাবে শাবনূর অভিনীত শেষ চলচ্চিত্র', author: 'News Cinema', keywords: ['shabnur last movie', 'bangla movie news', 'dhallywood actress latest update today'] }), 'bn');
+  assert.equal(lang('தமிழ்', 'தமிழ் செய்திகள் சேனல்'), 'ta'); // 제목이 짧으면 채널 이름도
+  assert.equal(lang('தமிழ் செய்திகள் இன்று'), 'ta');
+  assert.equal(lang('పాకిస్తాన్ మ్యాచ్ హైలైట్స్'), 'te');
+  assert.equal(lang('ڈرامہ سیریل قسط نمبر ایک دیکھیں'), 'ur');
+  assert.equal(lang('Монгол үндэсний мэдээ өнөөдөр'), 'mn');
+  assert.equal(lang('شاهد الحلقة الأولى من المسلسل'), ''); // 아랍어(듣기 모델이 안다)
+  assert.equal(lang('Новости России сегодня'), ''); // 러시아어
+  assert.equal(lang('आज की बड़ी खबरें'), ''); // 힌디어(마라티어와 같은 글자 — 모른다)
+  assert.equal(lang('TED Talk with বাংলা subtitles in English mostly here'), ''); // 다른 글자가 더 많으면 모른다
+  assert.equal(can.has('hi') && can.has('ar') && !can.has('bn') && !can.has('ur'), true);
+});
+
+// 1.39.0: 올린 사람의 내 언어 자막이 엉터리인 영상 — config.json youtube.skipMine 에 적으면 그 자막을 띄우지 않는다
+test('유튜브: skipMine — 영상 id(모든 내 언어) 또는 id:언어, 이상한 값은 버린다', () => {
+  const cfg = { youtube: { skipMine: ['Z-gci2Wo-Qs:ko', 'xvoxzvIO910', 'bad id!', 'aaaaaaaaaaa:th', 42] } };
+  const ko = load({ myLang: 'ko', config: cfg });
+  assert.equal(JSON.stringify(ko.peek('RC').youtube.skipMine), JSON.stringify(['Z-gci2Wo-Qs:ko', 'xvoxzvIO910', 'aaaaaaaaaaa:th']));
+  const f = ko.peek('ytSkipMine');
+  assert.equal(f('Z-gci2Wo-Qs'), true);
+  assert.equal(f('xvoxzvIO910'), true);
+  assert.equal(f('aaaaaaaaaaa'), false); // 태국어 자막만 끈 영상
+  assert.equal(load({ myLang: 'th', config: cfg }).peek('ytSkipMine')('aaaaaaaaaaa'), true);
+  assert.equal(load({ myLang: 'th', config: cfg }).peek('ytSkipMine')('Z-gci2Wo-Qs'), false);
 });

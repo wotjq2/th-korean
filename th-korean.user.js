@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.38.2
+// @version      1.39.0
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -550,9 +550,16 @@
       ccButton: '.ytp-subtitles-button',
       rightControls: '.ytp-right-controls',
       adShowing: 'ad-showing',
+      // 첫 화면·검색 목록에서 마우스를 올리면 도는 미리보기 플레이어 — 화면 자막 읽기·2초 늦추기를 하지 않는다(몇 초짜리, 소리 없음).
+      // 유튜브는 이 칸 하나를 미리보기마다 돌려 쓴다(2026-12-12 사용자: 다음 미리보기에 앞 영상이 1~2초 먼저 보임).
+      inlinePreview: '#inline-preview-player',
       // 말 언어를 가늠할 때 빼는 자동 자막의 variant(자막 주소의 variant=) — 유튜브가 진짜 자동 자막 말고 하나 더 붙이는
       // 것으로, 언어가 말과 상관없다(한국어 쇼츠에 en, 태국어 영상에 en-US — 2026-11-18).
       extraAsr: ['timing-optimized'],
+      // 올린 사람의 내 언어 자막이 엉터리인 영상(유튜브 영상 id) — 그 자막을 그대로 띄우지 않고 원문 자막을 우리가 옮긴다.
+      // 자막만 보고는 가를 수 없어(사람 번역 212개 가운데 100개가 '번역기 말투' 로 보였다, 2026-12-13) config.json 에 적는다.
+      // 'id' 는 모든 내 언어, 'id:ko' 는 그 언어 자막만.
+      skipMine: [],
     },
     // 페이스북 메신저 화면을 찾는 선택자(1.35.9) — 페이스북이 화면을 바꾸면 config.json messenger 만 고친다(스토어 심사 없이).
     // main = 대화 영역, log = 말풍선 목록, composer = 입력칸, bubble = 말풍선 글(안에 같은 꼴이 없는 맨 안쪽만 쓴다),
@@ -956,12 +963,13 @@
       youtube: {
         ...Object.fromEntries(
           Object.entries(D.youtube)
-            .filter(([k]) => k !== 'extraAsr')
+            .filter(([k]) => k !== 'extraAsr' && k !== 'skipMine')
             .map(([k, d]) => [k, k === 'adShowing' ? rcStr(yt[k], d, /^[\w-]{1,40}$/) : rcSel(yt[k], d)])
         ),
         extraAsr: Array.isArray(yt.extraAsr)
           ? yt.extraAsr.filter((s) => typeof s === 'string' && /^[\w-]{1,40}$/.test(s)).slice(0, 10)
           : D.youtube.extraAsr,
+        skipMine: Array.isArray(yt.skipMine) ? yt.skipMine.filter((s) => typeof s === 'string' && /^[\w-]{11}(:[a-z]{2,3}(-[A-Za-z]{2,4})?)?$/.test(s)).slice(0, 5000) : [],
       },
       messenger: Object.fromEntries(Object.entries(D.messenger).map(([k, d]) => [k, rcSel((j.messenger || {})[k], d)])),
       ocr: { lang: rcStr(j.ocr && j.ocr.lang, D.ocr.lang, /^[a-z_]{3,10}(\+[a-z_]{3,10}){0,3}$/) },
@@ -3948,6 +3956,17 @@
     .lzk-dubpanel .lzk-dub-check { display: flex; gap: 6px; align-items: center; font-weight: 500; }
     .lzk-dubpanel .lzk-dub-voicebox { margin: 0 0 4px 22px; }
     .lzk-dubpanel .lzk-dub-voicebox[hidden] { display: none; }
+    #lzk-panel .lzk-dub-local > div { margin: 6px 0 8px; font-size: 12px; }
+    #lzk-panel .lzk-dub-local > div > div { color: #555; margin: 1px 0 6px; }
+    #lzk-panel .lzk-dub-local button { width: 100%; }
+    #lzk-panel .lzk-dub-local button[hidden] { display: none; }
+    .lzk-dubpanel .lzk-dub-local > div { margin-top: 11px; padding-top: 10px; border-top: 1px solid #e6e6ee; font-size: 12px; }
+    .lzk-dubpanel .lzk-dub-local > div > div { color: #555; margin: 1px 0 6px; }
+    .lzk-dubpanel .lzk-dub-local button {
+      width: 100%; padding: 8px; border: 1px solid #0f146e; border-radius: 6px; cursor: pointer;
+      background: #fff; color: #0f146e; font: 600 12px/1.2 system-ui, sans-serif;
+    }
+    .lzk-dubpanel .lzk-dub-local button[hidden] { display: none; }
     .lzk-dubpanel select {
       display: block; width: 100%; margin-top: 5px; padding: 5px; box-sizing: border-box;
       border: 1px solid #ccc; border-radius: 5px; background: #fff; color: #111; font: 400 12px/1.3 system-ui, sans-serif;
@@ -5943,6 +5962,15 @@
     panel.innerHTML = `
       <h3>${APP_NAME} 설정 <span id="lzk-site-label" style="font-weight:400;opacity:.6"></span></h3>
 
+      <div id="lzk-dubset">
+        <label>영상 자막·더빙</label>
+        <div class="lzk-check">
+          <input type="checkbox" id="lzk-dub-voice"><span>번역 자막을 목소리로 읽기 — 더빙</span>
+        </div>
+        <div class="lzk-dub-local"></div>
+        <div class="lzk-hint">소리 크기·목소리·자막 크기는 영상에 마우스를 올리면 아래 재생 막대에 나오는 작은 단추에서 고릅니다. → <b data-lzk-noi18n>한</b></div>
+      </div>
+
       <label>용어집 (한국어=그 언어 낱말, 한 줄에 하나)</label>
       <select id="lzk-gl-lang"></select>
       <textarea id="lzk-glossary" style="margin-top:6px"></textarea>
@@ -6191,6 +6219,15 @@
         toast(`연결 실패: ${githubErrorMessage(e)}`, 7000);
       }
     });
+
+    // --- 영상 자막·더빙(2026-12-12 사용자: 재생 막대의 작은 「한」 을 못 찾음 — 이 창에서도 켜고 자료를 받게) ---
+    const dubVoice = $('#lzk-dub-voice');
+    dubVoice.checked = !!dubCfg.voiceOn;
+    dubVoice.addEventListener('change', () => {
+      dubSetVoice(dubVoice.checked);
+      if (dubPanel) dubSyncPanel();
+    });
+    localLoad().then((i) => i && panel.isConnected && localPaint(panel.querySelector('#lzk-dubset .lzk-dub-local')));
 
     // --- 번역 도우미 ---
     const helperNote = $('#lzk-helper-note');
@@ -6927,11 +6964,22 @@
   }
 
   let typeLang = GM_getValue(TYPE_LANG_KEY, '');
+  // 고른 언어는 쓸 때마다 저장값과 맞춘다. 2026-12-12 사용자: '번역' 에서 고른 언어를 풀어도 그 언어로 계속 바뀌고 크롬을 다시
+  // 켜야 풀렸다 — 뒤로 가기로 돌아온 페이지(bfcache)는 얼어 있던 동안의 변화를 몰라 옛 선택(typeLang)을 그대로 들고 있었다
+  // (창 focus 도 오지 않는다). 다른 탭에서 바꾼 것도 같은 길로 따라간다. 단추 글은 바뀌었을 때만 다시 쓴다.
+  function syncTypeLang() {
+    const v = GM_getValue(TYPE_LANG_KEY, '');
+    if (v === typeLang) return;
+    typeLang = v;
+    setTimeout(refreshLangBar, 0);
+  }
   // 이 페이지의 언어(30개 언어 중 내 언어가 아닌 것, 모르면 ''). 1.34.2 까지는 태국어 페이지만 알아봤다
   // (2026-11-21 사용자: 태국어에만 되던 것을 모든 언어에).
   let genericPageLang = '';
-  const genericLang = () =>
-    myTypeLangs().find((l) => l.id === (typeLang || (cfg.pageLangAuto ? genericPageLang : ''))) || null;
+  const genericLang = () => {
+    syncTypeLang();
+    return myTypeLangs().find((l) => l.id === (typeLang || (cfg.pageLangAuto ? genericPageLang : ''))) || null;
+  };
 
   // 글자 갈래(코드 범위 — 정규식보다 훨씬 가볍다; 30만 자를 몇 ms 에 센다). 제 글자로 언어를 아는 것(태국어·가나 …)과
   // 여러 언어가 같이 쓰는 것(로마자·키릴·아랍·데바나가리·한자).
@@ -6971,7 +7019,12 @@
       const hit = langs.find((l) => l.id === id) || langs.find((l) => l.id === id.split('-')[0]);
       return hit ? hit.id : '';
     };
-    const attr = usable(pageLangId(document.documentElement.lang));
+    const declared = pageLangId(document.documentElement.lang);
+    // 사이트가 내 언어 페이지라고 밝혔으면(구글·네이버·유튜브·페이스북의 한국어 화면) 내 언어 페이지다 — 검색 결과·댓글에 외국어가
+    // 많아도. 2026-12-12 사용자: 번역 단추에서 태국어를 골라 검색한 뒤 풀어도 계속 태국어로 바뀌었다 — 검색 결과의 태국어를 보고
+    // '태국어 페이지' 로 알아, 풀면 페이지 언어(태국어)로 돌아갔다. 크롬을 다시 켜야(결과 화면이 없어야) 풀렸다.
+    if (declared && declared.split('-')[0] === MY2) return '';
+    const attr = usable(declared);
     if (attr === 'th') return 'th';
     const text = (document.body?.textContent || '').slice(0, 300000);
     const counts = Object.create(null);
@@ -7938,12 +7991,13 @@
     if (langToolsOn) return;
     langToolsOn = true;
     installGenericSearch();
-    window.addEventListener('focus', () => {
-      const v = GM_getValue(TYPE_LANG_KEY, '');
-      if (v !== typeLang) {
-        typeLang = v;
-        refreshLangBar();
-      }
+    window.addEventListener('focus', syncTypeLang);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && syncTypeLang());
+    // 뒤로·앞으로 가기로 되살아난 페이지 — 확장이 저장값을 다시 읽는 동안(gm.js) 조금 뒤에 한 번 더.
+    window.addEventListener('pageshow', (e) => {
+      if (!e.persisted) return;
+      syncTypeLang();
+      setTimeout(syncTypeLang, 500);
     });
   }
 
@@ -8083,9 +8137,56 @@
     return out;
   }
 
+  // 기계가 옮긴 뒤 원문 자막의 시각마다 아무 데서나 토막 낸 자막: 줄이 마침표·쉼표로 시작한다('저는 친커입니다' / '. 형님과 함께
+  // 왔어요.' / ', 일 때문에 힘드세요?'). 사람이 만든 자막은 그러지 않는다. 2026-12-11 에 잰 비율 — 유튜브 중국 드라마 YEyz8tYyKtc 의 한국어
+  // 15.1%·일본어 17.5%·영어 11.6% 인데 원문(중국어)은 0%, 사람이 만든 6WH6pVFQy44 는 언어마다 0~0.5%.
+  const DUB_HEAD = /^(?:[,，、。；;:：!！?？।။]|\.(?!\.))+\s*/u;
+  function dubChopped(cues, most = 0.05) {
+    if (!cues || cues.length < 20) return false;
+    return cues.filter((c) => DUB_HEAD.test(String(c.text || '').trim())).length / cues.length > most;
+  }
+
+  // 줄 첫머리의 마침표·쉼표는 앞 줄 끝으로 옮긴다. 부호만 있는 줄은 앞 줄에 붙여 없앤다(앞 줄과 멀면 그대로).
+  // 한국어는 줄이 조사 앞에서도 갈린다('사황' / '도 나처럼 냉혹해') — 홀로 선 조사는 앞말에 붙도록 앞 줄로 옮긴다.
+  const DUB_JOSA = /^(?:도|은|는|을|를|의|에|와|과|로|으로|에서|에게|한테|까지|부터|처럼|이랑|랑|더니)(?:,|(?=\s))/;
+  function dubMend(cues, lang) {
+    if (!cues.some((c) => DUB_HEAD.test(String(c.text || '').trim()))) return cues;
+    const out = [];
+    for (const c of cues) {
+      let text = String(c.text || '').replace(/\s+([.,!?])\s*$/, '$1').trim();
+      const last = out[out.length - 1];
+      const near = last && c.start - last.end < 1500;
+      const m = DUB_HEAD.exec(text);
+      if (m && (near || m[0].length < text.length)) {
+        text = text.slice(m[0].length);
+        if (near && /[\p{L}\p{N}"'”’)\]]$/u.test(last.text)) last.text += m[0].trim()[0];
+      }
+      if (near) {
+        const j = lang === 'ko' && /[가-힣]$/.test(last.text) && DUB_JOSA.exec(text);
+        if (j) {
+          last.text += j[0];
+          text = text.slice(j[0].length).trim();
+        }
+        if (!text) continue;
+      }
+      out.push({ ...c, text });
+    }
+    return out;
+  }
+
   // 자막 조각(cue)들을 읽을 문장으로 묶는다. [음악]·[เพลง] 같은 표시는 버리고, >> (말하는 사람 바뀜)·쉼·말끝·
   // 길이에서 끊는다. 태국어는 줄이 낱말 가운데서 갈리기도 해서 띄어쓰기 없이 잇는다.
-  function dubSentences(cues, lang) {
+  // apart: 사람이 만든 자막을 새 목소리로 더빙할 때 — 자막 한 줄이 한 사람의 말이다. 마침표 없는 자막(중국어)을 이어 붙이면
+  // 두 사람의 말이 한 목소리가 된다('宋妙 / 你哪位？'). 쉼표로 끝났거나 다음 줄이 소문자로 시작하는 이어진 말, 숨도 안 쉬고(0.11초 안)
+  // 이어지는 줄만 붙인다 — 한 사람의 말을 화면 폭에 맞춰 나눈 것('我又不是你妈' / '什么都得惯着你')이라, 붙여야 뜻도 맞고 덜 급하다.
+  // 틈이 아예 없는 줄(0초)은 자막 도구가 늘여 붙인 것일 수 있어 모른다고 본다.
+  function dubSameBreath(cur, c, text) {
+    const gap = c.start - cur.end;
+    if (gap < 250 && (/[,，、;；:：—–-]$/.test(cur.src) || /^\p{Ll}/u.test(text))) return true;
+    return gap > 0 && gap <= 110 && c.end - cur.start <= 4500;
+  }
+  function dubSentences(cues, lang, apart = false) {
+    cues = dubMend(cues, lang);
     if (lang === 'th') cues = dubSplitThai(cues);
     const out = [];
     let cur = null;
@@ -8114,13 +8215,15 @@
         (c.start - cur.end > DUB_GAP_MS ||
           c.start - cur.start > DUB_MAX_MS ||
           cur.src.length + text.length > DUB_MAX_CHARS ||
+          (apart && !dubSameBreath(cur, c, text)) ||
           dubEndsSentence(cur.src, lang))
       ) {
         flush();
       }
       if (!cur) cur = { start: c.start, end: c.end, src: text, gender: '' };
       else {
-        const glue = lang === 'th' && THAI.test(cur.src.slice(-1)) && THAI.test(text[0]) ? '' : ' ';
+        const glue = lang === 'th' && THAI.test(cur.src.slice(-1)) && THAI.test(text[0]) ? ''
+          : apart && /^(zh|yue|ja)/.test(lang) && /[\p{L}\p{N}]$/u.test(cur.src) ? (lang === 'ja' ? '、' : '，') : ' ';
         cur.src += glue + text;
         cur.end = Math.max(cur.end, c.end);
       }
@@ -8158,9 +8261,88 @@
     return parts.length > 1 ? parts : [t];
   }
 
+  // ---------------------------------------------------------------------------
+  // PC 번역기(시험, 2026-12-11) — 이 PC 에서 도는 무료 공개 번역 모델(텐센트 Hy-MT3 1.8B, llama.cpp 127.0.0.1:38310)이 켜져
+  // 있으면 영상 자막은 그것으로 먼저 옮기고, 꺼져 있거나 답이 이상하면 지금처럼 구글. 문장 용어집·받는 말 표는 늘 먼저다.
+  // 사람 자막으로 겨룬 결과(보신 영상 90줄을 가려 놓고 읽음) 새 번역기 36 · 구글 14 · 비슷 40: 会长→회장(구글 대통령),
+  // 条子→경찰(스트립), I can't make that call→결정을 못 내려요(전화를 못 걸어요). 라오어·크메르어·미얀마어·힌디어는 구글이 나아 뺐다.
+  // ---------------------------------------------------------------------------
+  const PC_MT_URL = 'http://127.0.0.1:38310';
+  const PC_MT_FROM = /^(zh|yue|en|ja|th|vi|es|pt)(-|$)/;
+  const pcMtCache = new Map();
+  let pcMtAt = 0;
+  let pcMtUp = false;
+  let pcMtWait = null;
+  const pcMtSend = (path, body, ms, base = PC_MT_URL) =>
+    new Promise((resolve) => {
+      GM_xmlhttpRequest({
+        method: body ? 'POST' : 'GET', url: base + path, timeout: ms,
+        ...(body ? { headers: { 'Content-Type': 'application/json' }, data: JSON.stringify(body) } : {}),
+        onload: (r) => resolve(r.status === 200 ? r.responseText : ''), onerror: () => resolve(''), ontimeout: () => resolve(''),
+      });
+    });
+  // 켜져 있나 — 켜져 있으면 20초, 꺼져 있으면 1분에 한 번만 묻는다
+  function pcMtReady() {
+    if (Date.now() - pcMtAt < (pcMtUp ? 20000 : 60000)) return Promise.resolve(pcMtUp);
+    pcMtWait = pcMtWait || pcMtSend('/health', null, 1500).then((t) => {
+      pcMtUp = /"ok"/.test(t);
+      pcMtAt = Date.now();
+      pcMtWait = null;
+      return pcMtUp;
+    });
+    return pcMtWait;
+  }
+  const pcMtLang = (text, lang) => {
+    const l = String(lang && lang !== 'auto' ? lang : chatScriptLang(text) || '').toLowerCase();
+    return MY_KO && PC_MT_FROM.test(l) ? l : '';
+  };
+  // 답이 한국어 한 줄답나: 한글이 있고, 원문 글자가 남지 않았고, 터무니없이 길지 않다
+  function pcMtGood(out, src, lang) {
+    if (!out || !HANGUL.test(out) || /\p{Script=Han}|[\p{Script=Thai}\p{Script=Hiragana}\p{Script=Katakana}]|[【】]/u.test(out)) return false;
+    return [...out].length <= [...src].length * (/^(zh|yue|ja|th)/.test(lang) ? 2.6 : 1.4) + 10;
+  }
+  // 한 줄 옮기기. prev = 바로 앞 대사들(누가 누구에게 하는 말인지 알게 — 姐弟 → '형제' 대신 '남매'). 못 옮기면 ''.
+  async function pcMt(src, lang, prev = []) {
+    const text = String(src || '').replace(/\s+/g, ' ').trim();
+    const l = text && pcMtLang(text, lang);
+    if (!l || !(await pcMtReady())) return '';
+    const key = l + '\t' + text;
+    if (pcMtCache.has(key)) return pcMtCache.get(key);
+    const ask = async (content) => {
+      const t = await pcMtSend('/v1/chat/completions', { messages: [{ role: 'user', content }], temperature: 0, top_k: 1, top_p: 0.6, repeat_penalty: 1.05, max_tokens: 160 }, 6000);
+      try {
+        return String(JSON.parse(t).choices[0].message.content || '').replace(/\s+/g, ' ').trim();
+      } catch {
+        return '';
+      }
+    };
+    let out = '';
+    if (prev.length) out = await ask(`【背景信息】\n${prev.join('\n')}\n\n请结合背景信息将以下文本翻译为韩语。\n\n【待翻译文本】\n${text}`);
+    // 앞 대사까지 함께 옮겨 길어진 답은 버리고 이 줄만 다시
+    if (!pcMtGood(out, text, l)) out = await ask(`将以下文本翻译为韩语，注意只需要输出翻译后的结果，不要额外解释：\n\n${text}`);
+    if (!pcMtGood(out, text, l)) out = '';
+    if (pcMtCache.size > 3000) pcMtCache.clear();
+    pcMtCache.set(key, out);
+    return out;
+  }
+  // 자막 파일의 문장들: 옮긴 것은 s.ko 에 넣고, 못 옮긴 것만 돌려준다(구글로)
+  async function pcMtDub(d, list) {
+    if (!list.length || !pcMtLang(list[0].src, d.lang) || !(await pcMtReady())) return list;
+    let next = 0;
+    await Promise.all([0, 1, 2, 3].map(async () => {
+      while (next < list.length && d === dub) {
+        const s = list[next++];
+        const i = d.sentences.indexOf(s);
+        const ko = (await phraseMine(s.src, d.lang || 'auto', 300)) || (await pcMt(s.src, d.lang, d.sentences.slice(Math.max(0, i - 3), Math.max(0, i)).map((x) => x.src)));
+        if (ko) s.ko = ko;
+      }
+    }));
+    return list.filter((s) => !s.ko);
+  }
+
   async function dubTranslateBatch(d, batch) {
     await glossaryStoreLoad(); // 태국어 자막은 용어집을 거꾸로도 본다(dubFromGlossary)
-    const ask = [];
+    let ask = [];
     for (const s of batch) {
       s.tried = true;
       // 태국어 밖의 자막: 속어·욕·상표를 구글이 아는 말로(SUB_PREP — 태국어는 아래 chatPrepThai 가 맡는다).
@@ -8184,6 +8366,7 @@
       }
       ask.push(s);
     }
+    ask = await pcMtDub(d, ask);
     if (!ask.length) return;
     const pieces = ask.map((s) => subPieces(s.prep || s.src));
     let got = [];
@@ -8259,7 +8442,8 @@
         : !MY_KO && MY_SCRIPT && MY_SCRIPT.test(all) ? MY2 : '';
     }
     const old = new Map(d.sentences.map((s) => [`${s.start}|${s.src}`, s]));
-    d.sentences = (d.tt || d.yk ? ttSentences(cues) : dubSentences(cues, d.lang)).map((s) => {
+    d.cues = cues;
+    d.sentences = (d.tt || d.yk ? ttSentences(cues) : dubSentences(cues, d.lang, !d.asr && dubCfg.voiceOn && nvUse() && !dubChopped(cues))).map((s) => {
       const o = old.get(`${s.start}|${s.src}`);
       return o ? Object.assign(s, { ko: o.ko, tried: o.tried, prep: o.prep }) : s;
     });
@@ -8378,12 +8562,446 @@
 
   // 읽던 것을 멈춘다(앞뒤로 감기·멈춤·광고·끄기). 끊긴 것은 빠르기를 배우는 데 쓰지 않는다.
   function dubHush() {
+    nvHush();
     if (dubSaying) dubSaying.canceled = true;
     try {
       speechSynthesis.cancel();
     } catch {
       /* 목소리를 못 쓰는 브라우저 */
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 새 목소리(시험, 2026-12-11) — 사용자: 중국 영상을 그 나라 말로, 상황에 맞게, 완전 무료로 더빙해 주면 좋겠다.
+  // 무료 공개 목소리 모델(ZONOS3-Mini)을 확장의 보이지 않는 창(extension/src/voice.js)이 이 PC 그래픽카드로 돌린다 — 곧 나올
+  // 대사를 20초 앞까지 미리 만들어 두었다가 그 대사 때에 들려준다. 예전 목소리(speechSynthesis)와 다른 점:
+  //  - 말 길이를 들려주기 전에 안다 → 뒤의 몇 대사까지 내다보고 꼭 필요한 만큼만 빨리 말한다(nvFit)
+  //  - 원래 소리의 높이로 남자·여자 목소리를 가른다(nvEar — 소리는 이 PC 안에서만 잰다). 남의 목소리를 흉내 내지는 않는다
+  //  - 화면에 박힌 자막(2초 늦춰 보여 주는 영상)도 더빙한다 — 2초 먼저 읽어 두니 시간이 맞는다(nvHs)
+  // 목소리 자료(0.9 GB)는 창의 [내려받기] 를 누른 사람만 받는다(localRow). 받지 않았거나 그래픽카드가 없거나 느린 PC·모르는
+  // 언어는 예전 목소리 그대로.
+  // ---------------------------------------------------------------------------
+  // --- 이 컴퓨터 안에서 말하기(voice)·듣기(ear)에 쓰는 큰 자료 — 사용자가 [내려받기] 를 눌렀을 때만 받는다(확장의 packs.js).
+  // 확장에만 있다(몽키판에는 GM_local 이 없어 늘 꺼짐).
+  let localPacks = null; // background.js 의 답 { voice: {total, have, ready, getting, fail, can, bad}, ear: … }
+  function localReady(p) {
+    const i = localPacks && localPacks[p];
+    return !!(i && i.ready && i.can && !i.bad);
+  }
+  async function localLoad(c = 'info', p = '') {
+    if (typeof GM_local !== 'function') return null;
+    const had = { voice: localReady('voice'), ear: localReady('ear') };
+    const r = await GM_local(c, p).catch(() => null);
+    if (!r || !r.voice || !r.ear) return localPacks;
+    localPacks = r;
+    if (!had.voice && localReady('voice')) {
+      // 막 다 받았다(또는 처음 알았다) — 다음 말부터 새 목소리로
+      if (nvState === 'no') nvState = 'off';
+      nvTry = 0;
+      dubFillVoices();
+    }
+    if (!had.ear && localReady('ear')) earAt = 0;
+    return localPacks;
+  }
+
+  const NV_ID = 'new-voice'; // 목소리 고르기(dubCfg.voice)에서 이 목소리. 빈 값(자동)도 쓸 수 있으면 이것
+  const NV_LANGS = new Set('en fr de es it pt ja zh ko ru bn bg cs da nl fi ka el gu hi hu id kn ms ml mr no or pl pa ro sk sv tl ta te th tr uk ur vi'.split(' '));
+  const NV_AHEAD_MS = 20000; // 이만큼 앞의 대사까지 미리 만든다
+  const NV_FLY = 4; // 한꺼번에 맡기는 수
+  const NV_SLACK = 500; // 다음 대사 첫머리와 이만큼은 겹쳐 밀려도 된다
+  let nvState = 'off'; // off(안 이음) · opening · load(모델 올리는 중) · ready · no(못 씀)
+  let nvWhy = '';
+  let nvPct = 0;
+  let nvPort = null;
+  let nvTry = 0; // 다시 이어 볼 때
+  let nvSeq = 0;
+  let nvNow = null; // 말하는 중 { id, until }
+  let nvLastWho = ''; // 마지막으로 또렷이 들은 사람: 'm' | 'f'
+  let nvLastText = null; // { text, at }
+  const nvClips = new Map(); // 번호 → { id, st: 'ask'|'ok'|'bad'|'off', sec, text }
+
+  // 목소리 모델이 쓰는 내 언어 이름(없으면 '')
+  function nvLang() {
+    const l = { fil: 'tl', nb: 'no' }[MY2] || MY2;
+    return NV_LANGS.has(l) ? l : '';
+  }
+  const nvHave = () => localReady('voice') && !!nvLang() && nvState !== 'no';
+  const nvUse = () => nvHave() && (!dubCfg.voice || dubCfg.voice === NV_ID);
+
+  function nvOpen() {
+    if (nvState !== 'off' || Date.now() < nvTry) return;
+    nvState = 'opening';
+    nvTry = Date.now() + 5000;
+    GM_localPort('voice', nvOnMsg, () => {
+      nvPort = null;
+      nvNow = null;
+      for (const c of nvClips.values()) c.st = 'off';
+      nvClips.clear();
+      if (nvState !== 'no') nvState = 'off'; // 쓰지 않아 창이 닫힌 것 — 다시 말할 때 잇는다
+    }).then((port) => {
+      nvPort = port;
+      if (!port) {
+        nvState = 'no';
+        nvWhy = '새 목소리를 쓸 수 없음';
+        dubFillVoices();
+      } else if (nvState === 'opening') nvState = 'load';
+      dubStatus();
+    });
+  }
+
+  const nvPost = (m) => nvPort && nvPort.post(m);
+
+  function nvOnMsg(m) {
+    const c = m && m.id != null ? nvClips.get(m.id) : null;
+    if (m.r === 'state') {
+      nvPct = +m.pct || 0;
+      if (m.state === 'ready' || m.state === 'load') nvState = m.state;
+      else {
+        nvState = 'no';
+        nvWhy = m.state === 'slow' ? '이 PC 에서는 말을 제때 못 만들어' : `켜지 못해(${String(m.why || '').slice(0, 80)})`;
+        warnNote(`[${APP_NAME}] 새 목소리를 ${nvWhy} 예전 목소리로 읽습니다`);
+        dubFillVoices();
+      }
+      dubStatus();
+    } else if (m.r === 'made' && c) {
+      c.st = 'ok';
+      c.sec = +m.sec;
+    } else if (m.r === 'fail' && c) {
+      c.st = 'bad';
+      warnNote(`[${APP_NAME}] 새 목소리 만들기 실패:`, m.why);
+    } else if (m.r === 'gone' && c) {
+      c.st = 'off';
+      if (nvNow && nvNow.id === m.id) nvNow = null;
+    } else if (m.r === 'end' && nvNow && nvNow.id === m.id) nvNow = null;
+  }
+
+  // 말하던 것을 멈춘다(감기·광고·끄기). 밀린 만들기도 지운다 — 다른 자리로 넘겼을 수 있다.
+  function nvHush() {
+    nvNow = null;
+    nvLastText = null;
+    if (!nvPort) return;
+    nvPost({ c: 'stop' });
+    nvPost({ c: 'clear' });
+    for (const c of nvClips.values()) if (c.st === 'ask') c.st = 'off';
+  }
+
+  // 영상을 멈춘 동안 말도 멈췄다가 이어 말한다
+  function nvHold(on) {
+    if (!nvNow || on === (nvNow.left != null)) return;
+    if (on) {
+      nvNow.left = Math.max(0, nvNow.until - performance.now());
+      nvNow.until = Infinity;
+    } else {
+      nvNow.until = performance.now() + nvNow.left;
+      nvNow.left = null;
+    }
+    nvPost({ c: on ? 'hold' : 'go' });
+  }
+
+  // 소리 내어 읽을 글: 괄호 속 설명·음표·ㅋㅋㅋ 같은 것은 빼고. 읽을 것이 없으면 ''
+  function nvText(ko) {
+    let t = String(ko || '').replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】|（[^）]*）|<[^>]*>/g, ' ').replace(/[♪♫♬♩#*_~|^]+/g, ' ')
+      .replace(/[ㄱ-ㅎㅏ-ㅣ]+/g, ' ').replace(/(^|\s)[-–—‐]+(?=\s|\p{L})/gu, '$1').replace(/\s+/g, ' ').trim()
+      .replace(/^[\s.,!?;:…。，、！？]+/u, '').replace(/\s+([.,!?…]+)(?=\s|$)/g, '$1').replace(/[\s,，、;；:：]+$/u, '');
+    if (!/[\p{L}\p{N}]/u.test(t)) return '';
+    if (t.length > 220) t = t.slice(0, 220);
+    return /[.!?…。！？]["'”’」』]?$/.test(t) ? t : t + (/^(ja|zh|yue)/.test(MY) ? '。' : '.');
+  }
+
+  // 대사의 감정(글로 어림) — 원문이나 번역에 뚜렷한 말이 있을 때만. 값은 voice.js 가 알아듣기 쉬운 안쪽으로 누른다.
+  const NV_MOODS = [
+    ['delivery.whisper', 0.6, /쉿|조용히 해|소리 내지 마|들키겠|\bshh+\b|小声点|小聲點|别出声|別出聲|嘘[!！,，]|しっ[!！。]/i],
+    ['emotions.angry', 1.8, /닥쳐|꺼져|죽여 ?버|죽을래|새끼|씨발|시발|개자식|젠장|빌어먹|망할|감히|闭嘴|閉嘴|滚[!！]|滾[!！]|滚开|混蛋|王八|该死|該死|你敢|shut up|damn|bastard|fuck|son of a bitch|黙れ|くそ|ふざけ|てめえ/i],
+    ['emotions.scared', 4, /살려 ?[줘주]|오지 ?마|무서워|도망쳐|救命|别过来|別過來|快跑|help me|run!|don't hurt me|stay away|助けて|来ないで|逃げ/i],
+    ['emotions.sad', 2.5, /흑흑|용서해|미안해|미안합니다|죄송합니다|보고 싶|죽었어|돌아가셨|对不起|對不起|原谅我|原諒我|我错了|我錯了|i'm (so )?sorry|forgive me|ごめん|許して/i],
+    ['emotions.happy', 2, /축하해|축하합니다|신난다|만세|하하|너무 좋아|해냈|恭喜|太好了|哈哈|congratulations|hooray|yay|haha|おめでとう|やった[!！ー]/i],
+    ['emotions.surprised', 2, /설마|세상에|맙소사|말도 안 돼|뭐라고\?|天哪|我的天|怎么可能|怎麼可能|oh my god|no way|what\?!|まさか|嘘でしょ|なんだって/i],
+  ];
+  function nvMood(src, ko) {
+    const t = `${src || ''}\n${ko || ''}`;
+    const hit = NV_MOODS.find(([, , re]) => re.test(t));
+    return hit ? { [hit[0]]: hit[1] } : null;
+  }
+
+  // 말 길이 어림(초) — 아직 만들지 않은 대사
+  function nvGuess(text) {
+    const n = (String(text || '').match(/[\p{L}\p{N}]/gu) || []).length;
+    return 0.3 + n / (/^(ko|zh|yue|ja)/.test(MY) ? 5.6 : 14);
+  }
+
+  // 이 대사를 몇 배로 말할까. lines = 지금 말할 대사부터 차례로 { start, next(ms), sec }, now = 지금(영상 시각 ms), vr = 영상 빠르기.
+  // 앞 대사가 밀리면 뒤 대사도 밀린다 — 뒤의 몇 대사까지 모두 다음 대사 첫머리(+NV_SLACK)를 넘지 않는 가장 느린 빠르기를 고른다.
+  // 뒤에 빈틈이 있으면 거기서 따라잡으므로 서두르지 않는다.
+  function nvFit(lines, now, vr, cap) {
+    for (let r = 1; r < cap; r += 0.04) {
+      let end = now;
+      if (lines.every((l) => (end = Math.max(end, l.start) + ((l.sec * 1000) / r) * vr) <= l.next + NV_SLACK * vr)) return +r.toFixed(2);
+    }
+    return cap;
+  }
+
+  // --- 남자 목소리인가 여자 목소리인가: 원래 소리의 높이를 잰다(이 PC 안에서만, 저장하지 않는다) ---
+  let nvEar = null; // { v, hist: [{ t(영상 ms), f(Hz) }], … }
+
+  // 말소리 높이(Hz). 높이가 또렷하지 않으면 0. x: 표본(-1~1), sr: 1초 표본 수
+  function nvPitch(x, sr) {
+    const k = Math.max(1, Math.round(sr / 12000));
+    const n = Math.floor(x.length / k);
+    const y = new Float32Array(n);
+    let mean = 0;
+    for (let i = 0; i < n; i++) {
+      let a = 0;
+      for (let j = 0; j < k; j++) a += x[i * k + j];
+      y[i] = a / k;
+      mean += y[i] / n;
+    }
+    let e = 0;
+    for (let i = 0; i < n; i++) {
+      y[i] -= mean;
+      e += y[i] * y[i];
+    }
+    if (Math.sqrt(e / n) < 0.004) return 0;
+    const rate = sr / k;
+    const lo = Math.floor(rate / 340);
+    const hi = Math.ceil(rate / 75);
+    const w = n - hi;
+    if (w < hi) return 0;
+    let e0 = 0;
+    for (let i = 0; i < w; i++) e0 += y[i] * y[i];
+    const r = new Float32Array(hi + 1);
+    let top = 0;
+    for (let lag = lo; lag <= hi; lag++) {
+      let c = 0;
+      let e1 = 0;
+      for (let i = 0; i < w; i++) {
+        c += y[i] * y[i + lag];
+        e1 += y[i + lag] * y[i + lag];
+      }
+      r[lag] = c / Math.sqrt(e0 * e1 || 1);
+      if (r[lag] > top) top = r[lag];
+    }
+    if (top < 0.6) return 0;
+    // 두 배·세 배 길이에서도 크게 나오므로 가장 짧은 봉우리를
+    for (let lag = lo + 1; lag < hi; lag++) if (r[lag] >= top * 0.88 && r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1]) return rate / lag;
+    return 0;
+  }
+
+  // 잰 높이들 → 'm' | 'f' | ''(모름). 2026-12-11 진짜 유튜브 중국 드라마(YEyz8tYyKtc 40:03~40:47)에서 잰 대사마다의 가운데 값:
+  // 여자 211·214·214·218·218·235, 남자 145·150·154·156·156·160·185(소리쳐 부름)
+  function nvSex(list) {
+    const f = list.filter((x) => x > 0).sort((a, b) => a - b);
+    if (f.length < 4) return '';
+    const mid = f[f.length >> 1];
+    return mid < 188 ? 'm' : mid > 200 ? 'f' : '';
+  }
+  // 대사 첫머리 0.1초는 앞 사람의 말끝이 섞인다(소리가 재는 곳까지 오는 데도 조금 걸린다)
+  const nvHeard = (a, b) => (nvEar ? nvSex(nvEar.hist.filter((h) => h.t >= a + 100 && h.t <= b).map((h) => h.f)) : '');
+  const nvHearing = (v) => !!(nvEar && nvEar.v === v && nvEar.hist.length && performance.now() - nvEar.last < 800);
+
+  function nvEarStop() {
+    if (!nvEar) return;
+    clearInterval(nvEar.timer);
+    try {
+      nvEar.an.disconnect();
+      if (nvEar.tap) nvEar.tap.disconnect();
+    } catch {
+      /* 이미 끊겼다 */
+    }
+    nvEar = null;
+  }
+
+  function nvEarStart(v) {
+    const now = performance.now();
+    if (nvEar && nvEar.v === v && !nvEar.dead) return;
+    if (nvEar && nvEar.v === v && now - nvEar.born < 4000) return; // 안 되는 영상 — 4초마다만 다시
+    nvEarStop();
+    const me = { v, hist: [], born: now, last: 0, dead: true, an: null, tap: null, timer: 0 };
+    nvEar = me;
+    if (typeof AudioContext !== 'function') return;
+    try {
+      if (!vdAc) vdAc = new AudioContext();
+      if (vdAc.state === 'suspended' && !(vd && vd.paused)) vdAc.resume().catch(() => {});
+      // 영상 소리를 0% 로 해도 들린다 — captureStream 은 소리 크기를 줄이기 전의 소리다(2026-12-11 유튜브에서 잼: 0%·1%·59% 가 같음).
+      // 2초 늦추는 영상의 소리 길(vdSrcs)은 줄인 뒤의 소리라 못 쓸 때만 쓴다.
+      let from = null;
+      let track = null;
+      // 실시간 방송처럼 srcObject 로 트는 영상은 captureStream 이 원래 줄을 그대로 준다 — 그림 줄을 멈추면 영상이 멈춘다.
+      const live = v.srcObject && typeof v.srcObject.getAudioTracks === 'function' ? v.srcObject : null;
+      const ms = live || (typeof v.captureStream === 'function' ? v.captureStream() : null);
+      if (ms) {
+        if (!live) for (const x of ms.getVideoTracks()) x.stop();
+        track = ms.getAudioTracks()[0] || null;
+      }
+      if (track) from = me.tap = vdAc.createMediaStreamSource(new MediaStream([track]));
+      else from = vdSrcs.get(v);
+      if (!from) return;
+      const hp = vdAc.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 70;
+      const lp = vdAc.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 800;
+      me.an = vdAc.createAnalyser();
+      me.an.fftSize = 2048;
+      hp.connect(lp);
+      lp.connect(me.an);
+      from.connect(hp);
+      const buf = new Float32Array(2048);
+      me.dead = false;
+      me.timer = setInterval(() => {
+        if (nvEar !== me) return clearInterval(me.timer);
+        if (track && track.readyState === 'ended') me.dead = true;
+        if (!me.tap) from.connect(hp); // 늦추기가 소리 줄을 다시 이을 때마다 떨어진다
+        if (v.paused || v.seeking || vdAc.state !== 'running') return undefined;
+        me.an.getFloatTimeDomainData(buf);
+        me.last = performance.now();
+        me.hist.push({ t: v.currentTime * 1000, f: nvPitch(buf, vdAc.sampleRate) });
+        if (me.hist.length > 400) me.hist.splice(0, 100);
+        return undefined;
+      }, 50);
+    } catch {
+      me.dead = true; // 다른 곳에서 온 영상·복제 방지 영상 — 소리를 못 잰다(여자 목소리로)
+    }
+  }
+
+  // --- 만들어 두기와 들려주기 ---
+  // lines: 시각 차례의 대사 { ko, src, start, next(ms), said, who, nv }. i: 지금 자리, t: 보이는 시각(ms), v: 영상, box: 센 수를 적을 곳,
+  // early: 소리를 화면보다 얼마나 먼저 듣나(ms)
+  const nvOther = (g) => (g === 'm' ? 'f' : 'm');
+
+  // 이 대사의 소리를 맡긴다 → 새로 맡겼으면 true
+  function nvAsk(s, g) {
+    if (s.nvText == null) s.nvText = nvText(s.ko);
+    if (!s.nvText) {
+      s.said = true;
+      return false;
+    }
+    if (!s.nv) s.nv = {};
+    const old = s.nv[g];
+    if (old && old.st !== 'off' && old.text === s.nvText) return false;
+    const c = { id: ++nvSeq, st: 'ask', sec: 0, text: s.nvText, at: performance.now() };
+    s.nv[g] = c;
+    nvClips.set(c.id, c);
+    if (nvClips.size > 600) for (const [k, x] of nvClips) if (nvClips.size > 400 && x.st !== 'ask') nvClips.delete(k);
+    nvPost({ c: 'make', id: c.id, text: s.nvText, lang: nvLang(), who: g, mood: nvMood(s.src, s.ko), at: s.start });
+    return true;
+  }
+
+  function nvFeed(lines, i, t, vr) {
+    let flying = 0;
+    for (const c of nvClips.values()) if (c.st === 'ask') flying++;
+    const g0 = nvLastWho || 'f';
+    // 먼저 그럴듯한 목소리로 모두, 그다음 곧 나올 대사는 다른 쪽 목소리도 — 대사가 시작될 때 들어 보고 고른다
+    for (const second of nvEar && !nvEar.dead ? [false, true] : [false]) {
+      for (let k = Math.max(0, i); k < lines.length && flying < NV_FLY; k++) {
+        const s = lines[k];
+        if (s.start > t + (second ? 8000 : NV_AHEAD_MS) * vr) break;
+        if (!s.ko || s.said || (second && s.who)) continue;
+        if (nvAsk(s, second ? nvOther(g0) : s.who || g0)) flying++;
+      }
+    }
+  }
+
+  // 시작했는데 아직 말하지 못한 대사들의 남녀를 듣는다(들을수록 또렷하다). 앞 대사를 말하느라 기다리는 동안에도 — 그래야 그 목소리를
+  // 미리 맡길 수 있다(2026-12-11 진짜 유튜브: 다 듣고도 여자 소리만 만들어져 있어 남자 대사를 여자가 말했다).
+  function nvListen(lines, i, t, early) {
+    for (let k = Math.max(0, i - 2); k <= i; k++) {
+      const s = lines[k];
+      if (!s.ko || s.said || s.sure || t < s.start) continue; // sure: 받아 적으며 이미 들었다(earWho)
+      const w = nvHeard(s.start, Math.min(s.next, t + early));
+      if (!w) continue;
+      s.who = w;
+      nvLastWho = w;
+      nvAsk(s, w);
+    }
+  }
+
+  // 들려줄 소리를 고른다: 원래 소리로 남녀를 알았으면 그쪽, 아직이면 잠깐(0.7초까지) 들어 본다
+  function nvChoose(s, t, v, vr) {
+    const late = (t - s.start) / vr;
+    if (!s.who && nvHearing(v) && late < 700) return null;
+    const g = s.who || nvLastWho || 'f';
+    const a = s.nv && s.nv[g];
+    if (a && a.st === 'ok') return a;
+    const b = s.nv && s.nv[nvOther(g)];
+    if (b && b.st === 'ok' && !(a && a.st === 'ask' && (late < 900 || performance.now() - a.at < 600))) return b;
+    if (!a || a.st === 'off') nvAsk(s, g);
+    return null;
+  }
+
+  function nvRun(lines, i, t, v, box, early = 0) {
+    nvOpen();
+    if (nvState !== 'ready' || !(dubCfg.dubVol > 0)) return;
+    const vr = v.playbackRate || 1;
+    nvEarStart(v);
+    nvListen(lines, i, t, early);
+    nvFeed(lines, i, t, vr);
+    if (nvNow && performance.now() < nvNow.until) return; // 앞 대사를 마저 말한다
+    nvNow = null;
+    for (let k = Math.max(0, i - 2); k <= i; k++) {
+      const s = lines[k];
+      if (!s.ko || s.said) continue;
+      const late = t - s.start;
+      if (late < 0) return;
+      if (late > Math.max(2200 * vr, (s.next - s.start) * 0.8)) {
+        s.said = true; // 너무 늦었다 — 자막에는 나온다
+        box.skipped = (box.skipped || 0) + 1;
+        dubStatus();
+        continue;
+      }
+      const c = nvChoose(s, t, v, vr);
+      if (!c) return;
+      s.said = true;
+      // 같은 말을 거듭하지 않게(화면 자막 한 줄을 두 번 읽어 조금 다르게 옮긴 것)
+      if (nvLastText && nvLastText.text === c.text && performance.now() - nvLastText.at < 2500) continue;
+      nvLastText = { text: c.text, at: performance.now() };
+      const g = s.nv.m === c ? 'm' : 'f';
+      const run = [{ start: s.start, next: s.next, sec: c.sec }];
+      for (let j = k + 1; j < lines.length && run.length < 5; j++) {
+        const n = lines[j];
+        if (!n.ko || n.said) continue;
+        const nc = n.nv && (n.nv[g] || n.nv[nvOther(g)]);
+        run.push({ start: n.start, next: n.next, sec: nc && nc.st === 'ok' ? nc.sec : nvGuess(nvText(n.ko)) });
+      }
+      const cap = Math.min(2.4, Math.max(1, dubCfg.maxSpeed || 1.6) * Math.max(1, vr));
+      const rate = nvFit(run, t, vr, cap);
+      nvNow = { id: c.id, until: performance.now() + (c.sec / rate) * 1000 + 250 };
+      nvPost({ c: 'play', id: c.id, rate, vol: dubCfg.dubVol });
+      if (dubSubEl) Object.assign(dubSubEl.dataset, { rate: rate.toFixed(2), who: g, spoke: c.text }); // 시험·문제 찾기용
+      box.spoken = (box.spoken || 0) + 1;
+      dubStatus();
+      return;
+    }
+  }
+
+  // 화면에 박힌 자막(2초 늦춰 보여 주는 중): 읽어 둔 줄들을 대사로. tm = 보이는 화면의 시각.
+  function nvHs(st, tm) {
+    if (!dubCfg.voiceOn || !nvUse() || !st.on) return;
+    const now = performance.now();
+    if (now - (st.nvAt || 0) < 100) return;
+    st.nvAt = now;
+    // 한 줄이라도 말한 뒤에, 자막 같은 글이 꾸준히 읽히는 동안만 원래 소리를 줄인다(hsBusy)
+    if (!st.duck) st.duck = { video: st.v };
+    dubDuck(st.duck, st.spoken > 0 && hsBusy(st.v));
+    dubHoldVolume(st.duck);
+    const lines = [];
+    for (const g of st.tl || []) {
+      if (g.b < tm - 8000) continue;
+      const r = g.read;
+      const last = lines[lines.length - 1];
+      if (last && !last.closedAt && !(r && r === last.r)) last.closedAt = g.a;
+      if (!r || !r.good || !r.ko || (last && last.r === r)) continue;
+      if (!r.line) r.line = { r, ko: r.ko, src: r.text, start: g.a, next: 0 };
+      r.line.closedAt = 0;
+      lines.push(r.line);
+    }
+    let i = -1;
+    lines.forEach((l, k) => {
+      const n = lines[k + 1];
+      l.next = n ? n.start : Math.max(l.start + 2500, l.closedAt || 0);
+      if (l.start <= tm) i = k;
+    });
+    nvRun(lines, i, tm, st.v, st, RC.video.hsDelayMs * (st.v.playbackRate || 1));
   }
 
   // 자막·창은 화면 맨 위(position: fixed)에 영상 자리를 따라 둔다. 영상을 감싼 상자가 전체 화면이면
@@ -8476,7 +9094,7 @@
     // 자막 파일을 아직 받는 중(문장 0) — 화면에 박힌 자막을 읽어 띄우는 중이면 그 자막을 지우거나 옮기지 않는다.
     if (!d.sentences.length && hsOwns(v)) return;
     // 자동 자막(asr)뿐인 영상에 화면에 박힌 자막이 있으면 화면 자막(사람이 쓴 글)을 보인다 — 목소리(더빙)는 자동 자막대로.
-    const hsSubs = hsOwns(v) && d.asr;
+    const hsSubs = d.asr && hsOwns(v) && (hsBusy(v) || !!(vd && vd.v === v));
     if (!hsSubs) dubPlaceSub(v, dubAbove(d, v));
     if (YOUTUBE && v.closest('.html5-video-player')?.classList.contains(RC.youtube.adShowing)) {
       if (d.cur !== -2) {
@@ -8488,20 +9106,31 @@
     }
     // 목소리를 켠 동안 영상 소리는 창의 값으로 둔다. 유튜브는 광고가 끝나거나 다음 영상이 뜰 때 제 값으로
     // 되돌리므로 다시 맞추고, 사람이 플레이어의 소리 막대·키를 막 만졌을 때만 그 값을 따른다.
-    if (d.ducked && Math.abs(v.volume - dubCfg.videoVol) > 0.005) {
-      if (Date.now() - dubVolumeTouchedAt < 2500) {
-        dubCfg.videoVol = v.volume;
-        saveDubCfg();
-        dubSyncPanel();
-      } else v.volume = dubCfg.videoVol;
-    }
+    // 더빙이 나올 수 있을 때만 줄인다 — 대본을 받는 중·자막이 없는 영상·새 목소리를 준비하는 10초 동안 아무 소리도 안 들리지 않게.
+    dubDuck(d, dubCfg.voiceOn && d.sentences.length > 0 && !d.failed && (!nvUse() || nvState === 'ready'));
+    dubHoldVolume(d);
+    if (dubCfg.voiceOn && nvUse() && d.sentences.length) nvOpen();
     if (v.paused || v.seeking) return;
     const t = v.currentTime * 1000;
+    d.lastT = t;
     const i = dubFind(d.sentences, t);
     const s = d.sentences[i];
     d.cur = i;
-    if (s && s.ko && dubCfg.voiceOn) dubMaybeSpeak(d, s, t);
+    if (dubCfg.voiceOn && nvUse()) {
+      // 화면 자막(사람이 쓴 글)을 2초 늦춰 보여 주는 중이면 그쪽이 말한다(nvHs)
+      if (!(hsSubs && vd && vd.v === v)) nvRun(d.sentences, i, t, v, d);
+    } else if (s && s.ko && dubCfg.voiceOn) dubMaybeSpeak(d, s, t);
     if (!hsSubs) dubShowSub(s && t < Math.min(s.next, s.end + 1500) ? s.ko || '' : '');
+  }
+
+  function dubHoldVolume(d) {
+    const v = d.video;
+    if (!d.ducked || Math.abs(v.volume - dubCfg.videoVol) <= 0.005) return;
+    if (Date.now() - dubVolumeTouchedAt < 2500) {
+      dubCfg.videoVol = v.volume;
+      saveDubCfg();
+      dubSyncPanel();
+    } else v.volume = dubCfg.videoVol;
   }
 
   // 목소리를 켜면 영상 소리를 창의 값으로 줄이고, 끄면 원래대로 돌린다.
@@ -8519,9 +9148,20 @@
   function dubSetVoice(on) {
     dubCfg.voiceOn = on;
     saveDubCfg();
+    const sv = document.getElementById('lzk-dub-voice'); // 오른쪽 아래 「한」 설정 창도 같게
+    if (sv) sv.checked = on;
+    if (on) localLoad().then(() => dubCfg.voiceOn && nvUse() && nvOpen()); // 모델을 올리는 데 10초쯤 걸린다 — 켜자마자
+    if (!on) nvEarStop();
+    if (!on && hs && hs.duck) {
+      dubDuck(hs.duck, false);
+      dubHush();
+    }
     if (!dub) return;
-    dubDuck(dub, on);
-    if (!on) dubHush();
+    if (!on) {
+      dubDuck(dub, false);
+      dubHush();
+    }
+    if (dub.cues && dub.cues.length) dubSetCues(dub, dub.cues); // 더빙은 자막을 나누는 법이 다르다(dubSentences 의 apart)
     dubStatus();
   }
 
@@ -8537,15 +9177,21 @@
     dub = d;
     if (YOUTUBE && !auto) dubWanted = true;
     ensureGlossary();
-    dubDuck(d, dubCfg.voiceOn);
     // 감거나 멈추면 읽던 것을 멈추고, 다시 볼 때 그 자리 문장부터 읽을 수 있게 '읽음' 표시를 지운다.
-    d.onSeek = () => {
+    // 새 목소리는 멈추면 그 자리에서 멈췄다가 이어 말한다. 자리가 거의 그대로인 감기(플레이어가 화질을 바꾸며 제자리로 감는 것)는
+    // 감기로 치지 않는다 — 방금 한 말을 또 했다(2026-12-11 유튜브).
+    d.onSeek = (e) => {
+      if (e && e.type === 'pause' && dubCfg.voiceOn && nvUse() && nvState === 'ready') return video.ended ? undefined : nvHold(true);
+      if (e && e.type === 'seeking' && d.lastT != null && Math.abs(video.currentTime * 1000 - d.lastT) < 700) return undefined;
       dubHush();
       d.cur = -1;
       for (const s of d.sentences) s.said = false;
+      return undefined;
     };
+    d.onPlay = () => nvHold(false);
     video.addEventListener('seeking', d.onSeek);
     video.addEventListener('pause', d.onSeek);
+    video.addEventListener('play', d.onPlay);
     d.timer = setInterval(dubTick, 150);
     dubStatus();
     dubSyncButton();
@@ -8559,6 +9205,8 @@
             : dubTrackCues(d);
       if (d !== dub) return;
       if (cues) dubSetCues(d, cues);
+      else if (await earStart(d)) dubStatus(); // 자막이 없는 유튜브 영상 — 이 PC 가 직접 듣고 받아 적는다
+      else if (d !== dub) return;
       else if (auto) return dubStop();
       else d.failed = true; // 자막이 없다 — 이 영상 자리는 크롬 실시간 자막에 내준다
     } catch (e) {
@@ -8576,8 +9224,10 @@
     dubWanted = false;
     clearInterval(d.timer);
     clearInterval(d.trackPoll);
+    if (d.ear) earStop(d.ear);
     d.video.removeEventListener('seeking', d.onSeek);
     d.video.removeEventListener('pause', d.onSeek);
+    d.video.removeEventListener('play', d.onPlay);
     dubHush();
     if (dubTtsLearned) saveDubCfg(); // 배운 목소리 빠르기
     dubDuck(d, false);
@@ -9136,6 +9786,31 @@
     return ytMostlyHangul(meta) ? YT_MY : '';
   };
   const ytKoreanVideo = () => YOUTUBE && YT_MY_RE.test(ytSpoken.get(ytVideoId()) || '');
+  // 자동 자막(말 받아쓰기) 없이 사람이 만든 내 언어 자막만 있는 영상 — 한국 채널이 다시 올린 외국 영상일 수 있다(쇼츠
+  // d4nefXmRDyg: 중국어 말 + 박힌 중국어 자막 + 올린 사람의 한국어 CC 하나 → 한국어 영상으로 보고 아무것도 안 띄웠다,
+  // 사용자 2026-12-05). 한국어 영상처럼 다루되 화면 자막 읽기는 돌려, 박힌 외국어 자막을 거듭 읽으면 외국 영상으로 바꾼다
+  // (ytFlipForeign — 그 한국어 CC 를 그대로 띄운다). 진짜 한국 영상은 박힌 한국어를 읽거나 아무것도 못 읽어 그대로다.
+  const ytSkipMine = (id) => RC.youtube.skipMine.some((e) => e === id || e === `${id}:${YT_MY}`);
+  const ytMaybeForeign = new Set();
+  const ytFlipped = new Map(); // 외국 영상으로 바꾼 영상 id → 읽은 말 언어(자막 목록으로 다시 가늠해도 덮지 않는다)
+  const ytMaybe = () => YOUTUBE && ytMaybeForeign.has(ytVideoId());
+  const ytOnlyMyHuman = (tracks, variants) => {
+    const list = (tracks || []).filter((t, i) => !(Array.isArray(variants) && RC.youtube.extraAsr.includes(variants[i])));
+    return list.length > 0 && list.every((t) => !t.endsWith(':asr') && YT_MY_RE.test(t));
+  };
+  function ytFlipForeign(lang) {
+    const id = ytVideoId();
+    if (!id || !ytMaybeForeign.delete(id)) return;
+    const code = String(lang || '').split('-')[0] || 'und';
+    ytFlipped.set(id, code);
+    ytSpoken.set(id, code);
+    const v = ytVideo();
+    // 저절로 켜는 사람(또는 손으로 켜 둔 사람)에게만 — 한국어 영상이라 꺼졌던 자막 파일 길을 다시 연다
+    if (v && (dubWanted || dubCfg.autoSubs) && (!dub || dub.videoId !== id || !dub.sentences.length)) {
+      if (dub) dubStop();
+      dubStart(v, !dubWanted);
+    }
+  }
 
   // 확장의 페이지 쪽 조각에 지금 영상의 자막 목록을 묻는다(넘긴 직후면 플레이어가 바뀔 때까지 0.3초씩 3초까지).
   // 묻는 중이면 그 약속을 돌려준다 — 자막 파일을 받기 전(ytLoadCues)에도 기다릴 수 있게.
@@ -9150,7 +9825,11 @@
         // 조각이 없다(몽키) — '' (모름)로 적어 둔다. 안 적으면 0.7초마다(liveTick) 0.5초씩 기다리며 다시 물었다.
         if (!cc) return ytSpoken.set(id, '');
         if (cc.id === id && cc.meta) ytMeta.set(id, cc.meta);
-        if (cc.id === id && cc.tracks) return ytSpoken.set(id, ytSpokenFrom(cc.tracks, cc.meta, cc.variants));
+        if (cc.id === id && cc.tracks) {
+          const sp = ytSpokenFrom(cc.tracks, cc.meta, cc.variants);
+          if (YT_MY_RE.test(sp) && ytOnlyMyHuman(cc.tracks, cc.variants)) ytMaybeForeign.add(id);
+          return ytSpoken.set(id, sp);
+        }
         await sleep(300);
       }
     })().finally(() => ytSpokenBusy.delete(id));
@@ -9185,7 +9864,8 @@
     const tracks = cc && cc.id === id ? cc.tracks : null;
     if (tracks) {
       d.tracks = tracks;
-      ytSpoken.set(id, ytSpokenFrom(tracks, cc.meta, cc.variants));
+      d.orig = cc.orig || '';
+      ytSpoken.set(id, ytFlipped.get(id) || ytSpokenFrom(tracks, cc.meta, cc.variants));
       if (cc.meta) ytMeta.set(id, cc.meta);
     }
     const mineVideo = !!tracks && YT_MY_RE.test(ytSpoken.get(id) || '');
@@ -9195,7 +9875,7 @@
     // 자막이 아예 없는 유튜브 영상은 번역이 안 된다 — 페이스북·틱톡은 되는데). 한국어 쇼츠에 CC 를 켜 두면
     // 유튜브 한국어 자막이 떴다.
     // 내 언어 영상(ytSpokenFrom)도 — 쇼츠 CC 를 켜 보면 유튜브 자막이 뜬다.
-    if (tracks && (!tracks.length || mineVideo || (d.auto && tracks.every((t) => YT_MY_RE.test(t))))) {
+    if (tracks && (!tracks.length || mineVideo || (d.auto && !ytFlipped.has(id) && tracks.every((t) => YT_MY_RE.test(t))))) {
       d.noCaptions = true;
       d.why = tracks.length ? `${MY_KO ? '한국어' : '내 언어'} ${ytIsShorts() ? '쇼츠' : '영상'}` : `자막이 없는 ${ytIsShorts() ? '쇼츠' : '영상'} — 크롬 실시간 자막으로`;
       return got();
@@ -9236,6 +9916,22 @@
   // (2026-11-01, 사용자 영상 KUZEfOmTQpY). 플레이어가 부른 주소(그 영상의 보안 표가 붙은)에서 lang·kind 만
   // 바꿔 차례로 받아 본다: 사람이 만든 한국어 → 같은 언어의 사람이 만든 자막 → 플레이어가 고른 그대로.
   // 없는 자막은 빈 답이 온다.
+  // 토막 난 내 언어 자막(dubChopped) 대신 쓸 자막들의 차례: 원래 말소리의 언어(orig — 페이지 쪽 조각이 알려 준다), 모르면 흔한 원문부터.
+  function ytInstead(tracks, orig) {
+    const base = (t) => t.split('-')[0].toLowerCase();
+    const order = [...(orig ? [base(orig)] : []), 'zh', 'ja', 'ko', 'en', 'th'];
+    const at = (t) => (order.includes(base(t)) ? order.indexOf(base(t)) : order.length);
+    return (tracks || []).filter((t) => !t.includes(':') && !YT_MY_RE.test(t)).sort((a, b) => at(a) - at(b)).slice(0, 4);
+  }
+  async function ytUnchopped(d, get) {
+    for (const lang of ytInstead(d.tracks, d.orig)) {
+      const cues = await get(lang).catch(() => null);
+      if (d !== dub) return null;
+      if (cues && cues.length >= 20 && !dubChopped(cues, 0.01)) return { lang, cues };
+    }
+    return null;
+  }
+
   async function ytLoadCues(d) {
     const id = ytVideoId();
     d.videoId = id;
@@ -9302,7 +9998,7 @@
         // 자막을 읽어 기계 번역한 한국어를 띄워, 사람이 만든 유튜브 한국어 자막과 크게 달랐다(사용자 2026-11-26, 중국 영화
         // 51yBVKEvYB0 — 한국어 등 12개 언어 자막이 있는 영상). 우리 자막을 띄우면 유튜브 자막 칸은 감추므로 두 번 보이지 않는다.
         const tries = [];
-        if (!YT_MY_RE.test(spoken) && has(YT_MY, '')) tries.push([YT_MY, '']);
+        if (!YT_MY_RE.test(spoken) && has(YT_MY, '') && !ytSkipMine(id)) tries.push([YT_MY, '']);
         if (asr && has(spoken, '')) tries.push([spoken, '']);
         tries.push([spoken, asr ? 'asr' : '']);
         // 한꺼번에 묻고 앞 순서부터 고른다 — 차례로 물었더니 없는 자막 하나에 5.7초가 걸려 쇼츠 자막이 그만큼
@@ -9313,6 +10009,17 @@
           const cues = await asked[k];
           if (d !== dub) return null;
           if (cues && cues.length) {
+            // 내 언어 자막이 기계가 옮겨 토막 낸 것이면 멀쩡한 원문 자막을 우리가 옮긴다
+            if (YT_MY_RE.test(lang) && dubChopped(cues)) {
+              const l = await ytUnchopped(d, (x) => get(mk(base, x, ''), 3000));
+              if (d !== dub) return null;
+              if (l) {
+                d.lang = l.lang.split('-')[0].toLowerCase();
+                d.asr = false;
+                d.koFallback = async () => (await get(mk(base, l.lang, '', YT_TLANG))) || [];
+                return l.cues;
+              }
+            }
             d.lang = lang.split('-')[0].toLowerCase(); // 앞 두 글자만 자르면 fil → fi(핀란드어), yue → yu 가 됐다
             d.asr = kind === 'asr'; // 자동 자막 — 화면에 박힌 자막이 있으면 그쪽을 보인다(hsTick)
             if (d.lang !== YT_MY) d.koFallback = async () => (await get(mk(base, lang, kind, YT_TLANG))) || [];
@@ -9344,6 +10051,678 @@
       '자막을 받지 못했습니다' +
       (d.why ? ` — ${d.why}` : urls.length ? ` — 잡은 주소 ${urls.length}개(보안 표 ${withPot}개)가 모두 빈 답` : '');
     return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 듣기(2026-12-11) — 자막이 아예 없는 유튜브 영상을 이 PC 가 직접 듣고 받아 적는다. 무료 공개 모델 Qwen3-ASR 0.6B
+  // (아파치 2.0, 30개 언어)를 확장의 보이지 않는 창(extension/src/local/ear.js)이 돌린다 — 창의 [내려받기] 로 자료(1.0 GB)를 받은
+  // 사람만. 만든이의 PC 처럼 llama.cpp 가 127.0.0.1:38311 에 켜져 있으면 그것을 먼저 쓴다(그래픽카드를 안 써도 빠르다).
+  // 사용자(RjIEvNy34pI): 외부 자막도 내부 자막도 없고 음성도 안 되는 영상은 어떻게 하나. 크롬 실시간 자막은 말이 끝난 뒤에야,
+  // 자주 틀리게 나오고 목소리도 없었다. 유튜브는 앞으로 나올 소리를 30초쯤 미리 받아 두므로(확장의 yt-main.js 가 한 벌 건네준다)
+  // 화면보다 먼저 듣고, 자막 파일이 있는 영상처럼 말할 때 맞춰 자막·더빙을 낸다.
+  //   소리 조각 → earFeed(덩이로) → earDecode(16000Hz 한 줄) → earCut(쉬는 곳에서 문장으로) → earPump(받아 적기) → earPut(대사로)
+  // ---------------------------------------------------------------------------
+  const EAR_URL = 'http://127.0.0.1:38311';
+  const EAR_SR = 16000;
+  const EAR_FR = 160; // 소리 크기를 재는 한 칸(0.01초)
+  const EAR_MAX = 700; // 한 번에 받아 적는 길이(7초)
+  const EAR_LANG = {
+    Chinese: 'zh', English: 'en', Cantonese: 'yue', Arabic: 'ar', German: 'de', French: 'fr', Spanish: 'es', Portuguese: 'pt', Indonesian: 'id',
+    Italian: 'it', Korean: 'ko', Russian: 'ru', Thai: 'th', Vietnamese: 'vi', Japanese: 'ja', Turkish: 'tr', Hindi: 'hi', Malay: 'ms', Dutch: 'nl',
+    Swedish: 'sv', Danish: 'da', Finnish: 'fi', Polish: 'pl', Czech: 'cs', Filipino: 'tl', Persian: 'fa', Greek: 'el', Hungarian: 'hu',
+    Macedonian: 'mk', Romanian: 'ro',
+  };
+  const EAR_CAN = new Set(Object.values(EAR_LANG));
+  // 제목 글자로 알 수 있는 말 언어(그 언어만 쓰는 글자일 때만 — 데바나가리는 힌디어·마라티어가 같이 써서 모른다). 태그는 보지 않는다 —
+  // 벵골어 영상 46QMHJmrqO4 의 영어 태그가 제목의 벵골 글자보다 많았다. 채널 이름은 제목이 짧을 때만 보탠다.
+  const EAR_SCRIPTS = [['bn', /[ঀ-৿]/g], ['ta', /[஀-௿]/g], ['te', /[ఀ-౿]/g], ['km', /[ក-៿]/g], ['lo', /[຀-໿]/g], ['my', /[က-႟]/g],
+    ['he', /[֐-׿]/g], ['ur', /[ٹڈڑںےھ]/g], ['mn', /[өүӨҮ]/g]];
+  function earScriptLang(meta) {
+    if (!meta) return '';
+    const title = String(meta.title || '');
+    const s = (title.match(/\p{L}/gu) || []).length >= 12 ? title : `${title} ${meta.author || ''}`;
+    const letters = (s.match(/\p{L}/gu) || []).length;
+    for (const [l, re] of EAR_SCRIPTS) {
+      const n = (s.match(re) || []).length;
+      // 우르두어·몽골어는 그 언어만 쓰는 몇 글자로 — 아랍 글자·키릴 글자가 많고 그 글자가 둘 넘게 섞였으면
+      if (l === 'ur' || l === 'mn') { if (n >= 2 && (s.match(l === 'ur' ? /[؀-ۿ]/g : /[Ѐ-ӿ]/g) || []).length * 2 >= letters) return l; continue; }
+      if (n >= 4 && n * 2 >= letters) return l;
+    }
+    return '';
+  }
+  let earUp = false;
+  let earVia = ''; // 'pc'(127.0.0.1 의 프로그램) | 'in'(확장 안)
+  let earAt = 0;
+  let earWait = null;
+  function earReady() {
+    if (Date.now() - earAt < (earUp ? 20000 : 60000)) return Promise.resolve(earUp);
+    earWait = earWait || (async () => {
+      const pc = /"ok"/.test(await pcMtSend('/health', null, 1500, EAR_URL));
+      if (!pc) await localLoad();
+      earVia = pc ? 'pc' : localReady('ear') ? 'in' : '';
+      earUp = !!earVia;
+      earAt = Date.now();
+      earWait = null;
+      return earUp;
+    })();
+    return earWait;
+  }
+
+  // 확장 안의 듣기에 소리를 맡긴다 → { text, lang } 또는 null(못 들음)
+  let earPort = null;
+  let earPortWait = null;
+  let earState = ''; // sleep · load · ready · slow · dead
+  let earSeq = 0;
+  const earWaits = new Map(); // 번호 → 답을 받을 함수
+  function earClose() {
+    const p = earPort;
+    earPort = null;
+    if (p) p.close();
+    for (const f of earWaits.values()) f(null);
+    earWaits.clear();
+  }
+  function earOpen() {
+    earPortWait = earPortWait || GM_localPort('ear', (m) => {
+      if (m.r === 'state') {
+        earState = m.state;
+        if (dub && dub.ear && !dub.sentences.length) {
+          dub.status = earSaying();
+          dubStatus();
+        }
+      } else if (m.r === 'heard' && earWaits.has(m.id)) {
+        earWaits.get(m.id)(m.fail ? null : m);
+        earWaits.delete(m.id);
+      }
+    }, () => {
+      earPort = null;
+      earClose();
+    }).then((p) => {
+      earPort = p;
+      earPortWait = null;
+      return p;
+    });
+    return earPortWait;
+  }
+  async function earIn(wav, title) {
+    if (!earPort && !(await earOpen())) return null;
+    return new Promise((resolve) => {
+      const id = ++earSeq;
+      earWaits.set(id, resolve);
+      // 처음 한 번은 모델을 올리느라 오래 걸린다
+      setTimeout(() => earWaits.delete(id) && resolve(null), 150000);
+      earPort.post({ c: 'hear', id, wav, title });
+    });
+  }
+  const earSaying = () => (earVia === 'in' && earState !== 'ready' ? '자막이 없는 영상 — 듣기를 준비하는 중…' : '자막이 없는 영상 — 소리를 직접 듣는 중…');
+
+  // 페이지 쪽(yt-main.js)에 부탁한다 → 소리 줄 번호(0 = 아직 없음), 페이지 쪽이 없으면 null
+  function earPage(cmd) {
+    let out = null;
+    const done = (e) => {
+      try {
+        out = JSON.parse(e.detail);
+      } catch {
+        out = null;
+      }
+    };
+    document.addEventListener('lzk-yt-ear-done', done);
+    const sel = ytIsShorts() ? null : RC.youtube.player;
+    document.dispatchEvent(new CustomEvent('lzk-yt-ear', { detail: JSON.stringify({ cmd, player: sel || RC.youtube.shortsPlayer, any: sel || RC.youtube.shortsPlayerAny }) }));
+    document.removeEventListener('lzk-yt-ear-done', done);
+    return out ? out.sid || 0 : null;
+  }
+
+  const earJoin = (a, b) => {
+    const o = new a.constructor(a.length + b.length);
+    o.set(a);
+    o.set(b, a.length);
+    return o;
+  };
+  // 숫자 n 바이트(큰 자리부터)
+  const earNum = (u, at, n) => {
+    let x = 0;
+    for (let i = 0; i < n; i++) x = x * 256 + u[at + i];
+    return x;
+  };
+  // webm 의 길이 값 → { v: 값(-1 = 안 적힘), n: 차지하는 바이트 }
+  function earVint(u, at) {
+    const b = u[at];
+    if (!b) return null;
+    let n = 1;
+    while (!(b & (0x80 >> (n - 1)))) n++;
+    if (at + n > u.length) return null;
+    let v = b & (0xff >> n);
+    let ones = v === 0xff >> n;
+    for (let i = 1; i < n; i++) {
+      v = v * 256 + u[at + i];
+      if (u[at + i] !== 255) ones = false;
+    }
+    return { v: ones ? -1 : v, n };
+  }
+  const earIsCluster = (u, at = 0) => u[at] === 0x1f && u[at + 1] === 0x43 && u[at + 2] === 0xb6 && u[at + 3] === 0x75;
+  function earFindCluster(u, from) {
+    for (let i = from; i + 4 <= u.length; i++) if (earIsCluster(u, i)) return i;
+    return -1;
+  }
+  // webm 덩이(약 10초)의 첫 시각(ms)
+  function earClusterMs(u) {
+    let at = 4 + earVint(u, 4).n;
+    for (let k = 0; k < 6 && at + 2 < u.length; k++) {
+      const id = u[at];
+      const w = id >= 0x80 ? 1 : id >= 0x40 ? 2 : id >= 0x20 ? 3 : 4;
+      const s = earVint(u, at + w);
+      if (!s) return -1;
+      if (id === 0xe7) return earNum(u, at + w + s.n, s.v);
+      at += w + s.n + s.v;
+    }
+    return -1;
+  }
+  // mp4: 안쪽 상자 찾기 → 속 시작 자리(없으면 -1)
+  function earBox(u, path, a = 0, b = u.length) {
+    const [name, ...rest] = path;
+    for (let at = a; at + 8 <= b;) {
+      const n = earNum(u, at, 4);
+      if (n < 8) return null;
+      if (String.fromCharCode(...u.subarray(at + 4, at + 8)) === name) return rest.length ? earBox(u, rest, at + 8, Math.min(b, at + n)) : { a: at + 8, b: Math.min(b, at + n) };
+      at += n;
+    }
+    return null;
+  }
+
+  // 소리 조각들을 이어 풀 수 있는 덩이로: { file: 첫머리 + 덩이, t: 첫 시각(ms) } 들을 돌려준다
+  function earFeed(e, part) {
+    const u = part.bytes;
+    const out = [];
+    if (part.init) {
+      e.kind = u[0] === 0x1a ? 'webm' : 'mp4';
+      e.init = null;
+      e.buf = u;
+      e.off = part.off || 0;
+    } else {
+      if (part.off !== e.off) e.off = part.off || 0;
+      // 덩이의 첫머리로 시작하는 조각 — 앞에서 받다 만 덩이는 버려진 것(다른 자리로 넘김)
+      const head = e.kind === 'webm' ? earIsCluster(u) : /^(moof|styp|sidx)$/.test(String.fromCharCode(...u.subarray(4, 8)));
+      if (head && e.init) e.buf = u;
+      else e.buf = e.buf ? earJoin(e.buf, u) : u;
+    }
+    if (e.kind === 'webm') {
+      if (!e.init) {
+        const at = earFindCluster(e.buf, 0);
+        if (at < 0) return out;
+        e.init = e.buf.slice(0, at);
+        e.buf = e.buf.subarray(at);
+      }
+      for (;;) {
+        if (!earIsCluster(e.buf)) {
+          const at = earFindCluster(e.buf, 0);
+          e.buf = at < 0 ? e.buf.subarray(Math.max(0, e.buf.length - 3)) : e.buf.subarray(at);
+          if (at < 0) return out;
+        }
+        const size = earVint(e.buf, 4);
+        if (!size) return out;
+        let end = 4 + size.n + size.v;
+        if (size.v < 0) end = earFindCluster(e.buf, 8); // 길이를 안 적은 덩이 — 다음 덩이까지
+        if (end < 0 || end > e.buf.length) return out;
+        const body = e.buf.subarray(0, end);
+        const t = earClusterMs(body);
+        if (t >= 0) out.push({ file: earJoin(e.init, body), t: t + e.off });
+        e.buf = e.buf.subarray(end);
+        if (!e.buf.length) return out;
+      }
+    }
+    if (e.kind === 'mp4') {
+      for (;;) {
+        if (e.buf.length < 8) return out;
+        const n = earNum(e.buf, 0, 4);
+        const name = String.fromCharCode(...e.buf.subarray(4, 8));
+        if (n < 8 || n > 32 * 1024 * 1024) {
+          e.buf = new Uint8Array(0); // 알 수 없는 조각
+          return out;
+        }
+        if (e.buf.length < n) return out;
+        const box = e.buf.slice(0, n);
+        e.buf = e.buf.subarray(n);
+        if (name === 'ftyp') e.head = box;
+        else if (name === 'moov') {
+          e.init = earJoin(e.head || new Uint8Array(0), box);
+          const m = earBox(box, ['moov', 'trak', 'mdia', 'mdhd']);
+          e.scale = m ? earNum(box, m.a + (box[m.a] ? 20 : 12), 4) : 0;
+        } else if (name === 'moof') e.moof = box;
+        else if (name === 'mdat' && e.moof && e.init && e.scale) {
+          const m = earBox(e.moof, ['moof', 'traf', 'tfdt']);
+          if (m) out.push({ file: earJoin(earJoin(e.init, e.moof), box), t: (earNum(e.moof, m.a + 4, e.moof[m.a] ? 8 : 4) / e.scale) * 1000 + e.off });
+          e.moof = null;
+        }
+      }
+    }
+    return out;
+  }
+
+  // 풀기: 16000Hz 한 줄 소리로
+  async function earDecode(file) {
+    const ab = await new OfflineAudioContext(1, 1, EAR_SR).decodeAudioData(file.buffer);
+    const a = ab.getChannelData(0);
+    if (ab.numberOfChannels < 2) return a;
+    const b = ab.getChannelData(1);
+    const o = new Float32Array(a.length);
+    for (let i = 0; i < o.length; i++) o[i] = (a[i] + b[i]) / 2;
+    return o;
+  }
+
+  // 말 사이의 쉬는 곳에서 나눈다. x: 소리, hist: 최근 15초의 크기들(쉬는 크기를 가늠하는 잣대 — 여기에 이어 적는다), end: 뒤에 더 없다.
+  // → { segs: [{ a, b(표본 자리), db(0.01초마다 크기), thr }], rest: 다음 소리와 이어서 다시 볼 자리 }
+  function earCut(x, hist, end = false) {
+    const n = Math.floor(x.length / EAR_FR);
+    const raw = new Float32Array(n);
+    for (let i = 0, k = 0; i < n; i++) {
+      let e = 0;
+      for (let j = 0; j < EAR_FR; j++, k++) {
+        const s = x[k] - (k ? 0.9 * x[k - 1] : 0); // 낮은 울림(음악의 저음)을 덜어 낸다
+        e += s * s;
+      }
+      raw[i] = 10 * Math.log10(e / EAR_FR + 1e-9);
+    }
+    const avg = (w) => Float32Array.from(raw, (_, i) => {
+      let s = 0;
+      let c = 0;
+      for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j++, c++) s += raw[j];
+      return s / c;
+    });
+    const db = avg(2);
+    const wide = avg(5);
+    hist.push(...db);
+    if (hist.length > 1500) hist.splice(0, hist.length - 1500);
+    const sorted = [...hist].sort((a, b) => a - b);
+    const q = (p) => sorted[Math.floor((sorted.length - 1) * p)] || -90;
+    const lo = q(0.1);
+    const hi = q(0.9);
+    const thr = Math.max(lo + Math.min(12, (hi - lo) * 0.35), hi - 30);
+    const tail = Math.max(0, n - 30);
+    if (hi < -62) return { segs: [], rest: (end ? n : tail) * EAR_FR };
+    const loud = (i) => db[i] > thr;
+    // 0.25초 안의 틈은 한 덩이, 0.12초도 안 되는 소리는 버린다
+    const runs = [];
+    for (let i = 0; i < n; i++) {
+      if (!loud(i)) continue;
+      const last = runs[runs.length - 1];
+      if (last && i - last.b <= 25) last.b = i + 1;
+      else runs.push({ a: i, b: i + 1 });
+    }
+    const talk = runs.filter((r) => r.b - r.a >= 12);
+    // 가까운 덩이(0.45초 안)는 6초까지 붙인다 — 길수록 잘 알아듣는다(문장은 받아 적은 글의 부호로 다시 나눈다)
+    const join = [];
+    for (const r of talk) {
+      const last = join[join.length - 1];
+      const gap = last ? r.a - last.b : 99;
+      if (last && gap < 45 && r.b - last.a <= 600) last.b = r.b;
+      else join.push({ ...r });
+    }
+    const segs = [];
+    let rest = end ? n : tail;
+    for (let k = 0; k < join.length; k++) {
+      const r = join[k];
+      // 너무 길면 3~7초 사이의 가장 조용한 곳에서
+      while (r.b - r.a > EAR_MAX) {
+        let at = r.a + 300;
+        for (let i = at; i < r.a + EAR_MAX; i++) if (wide[i] < wide[at]) at = i;
+        segs.push({ a: r.a, b: at });
+        r.a = at;
+      }
+      // 아직 말하는 중이거나, 바로 뒤에 올 말과 이어질 수 있다 — 다음 소리를 붙여 다시 본다
+      if (!end && r.b > n - 50) {
+        rest = r.a;
+        break;
+      }
+      segs.push({ a: r.a, b: r.b });
+      if (!end) rest = Math.max(tail, r.b);
+    }
+    segs.forEach((s, k) => {
+      const from = k ? segs[k - 1].b : 0;
+      const to = k + 1 < segs.length ? segs[k + 1].a : end ? n : Math.max(rest, s.b);
+      s.b0 = s.b;
+      s.a = Math.max(Math.min(from, s.a), s.a - 10);
+      s.b = Math.min(Math.max(to, s.b), s.b + 15);
+    });
+    return { segs: segs.map((s) => ({ a: s.a * EAR_FR, b: s.b * EAR_FR, db: db.slice(s.a, s.b), thr })), rest: Math.max(0, Math.min(rest, n) - 10) * EAR_FR };
+  }
+
+  // 받아 적은 글을 문장마다 나누고 시각을 어림한다: 글자 수만큼 말소리 칸을 나눠 주되, 그 가까이(0.7초 안)에 쉰 곳이 있으면 거기서.
+  // seg: { t(첫 시각 ms), db, thr } → [{ start, end, src }]
+  const EAR_SPLIT = /(?<=[。！？!?…]["'”’」』]?)\s*(?=[^\s。！？!?…"'”’」』])|(?<=[^\s.]{2}[.।॥]["'”’]?)(?<!\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|Sra?|Mme)\.)\s+(?=\S)/u;
+  const EAR_FILLER = /^(?:[嗯啊哎呃欸哦噢喔唉,，、\s]+|(?:u+h*m*|e+h+|h+m+|m+h?m+|e+r+m?)|えー?と?|あの[ー]?|うーん|음+|어+|เอ่อ+|อืม+)[.。!！?？…]*$/iu; // 뜻 없이 뜸 들이는 소리
+  function earLines(seg, text) {
+    const n = seg.db.length;
+    const size = (p) => (p.match(/[\p{L}\p{N}\p{M}]/gu) || []).length;
+    const whole = size(String(text || ''));
+    const parts = [];
+    for (const p of String(text || '').split(EAR_SPLIT).map((x) => x.trim())) {
+      if (!size(p) || EAR_FILLER.test(p)) continue;
+      // 8초가 넘는 문장은 가운데 가까운 쉼표에서 둘로 — 자막이 너무 길다
+      const commas = (n * size(p)) / whole > 800 ? [...p.matchAll(/[，,;；、،]\s*/g)].map((m) => m.index + m[0].length).filter((at) => at > p.length * 0.25 && at < p.length * 0.75) : [];
+      if (!commas.length) parts.push(p);
+      else {
+        const at = commas.reduce((a, b) => (Math.abs(b - p.length / 2) < Math.abs(a - p.length / 2) ? b : a));
+        parts.push(p.slice(0, at).trim(), p.slice(at).trim());
+      }
+    }
+    const loud = Array.from(seg.db, (x) => x > seg.thr);
+    let a = loud.indexOf(true);
+    let b = loud.lastIndexOf(true) + 1;
+    if (a < 0) [a, b] = [0, n];
+    const total = parts.reduce((s, p) => s + size(p), 0);
+    let voiced = 0;
+    for (let i = a; i < b; i++) if (loud[i]) voiced++;
+    const out = [];
+    let from = a;
+    let sum = 0;
+    parts.forEach((p, k) => {
+      let to = b;
+      if (k + 1 < parts.length) {
+        sum += size(p);
+        let want = (voiced * sum) / total;
+        let mid = a;
+        for (; mid < b && want > 0; mid++) if (loud[mid]) want--;
+        // 가까운 쉰 곳(조용한 칸이 가장 길게 이어진 곳)
+        let best = null;
+        for (let i = Math.max(from + 20, mid - 70); i < Math.min(b - 20, mid + 70); i++) {
+          if (loud[i]) continue;
+          let j = i;
+          while (j < b && !loud[j]) j++;
+          if (j - i >= 6 && (!best || j - i > best.n)) best = { n: j - i, at: i, to: j };
+          i = j;
+        }
+        to = Math.max(from + 10, best ? best.at : mid);
+        out.push({ start: Math.round(seg.t + from * 10), end: Math.round(seg.t + to * 10), src: p });
+        from = best ? Math.max(to, best.to) : to;
+      } else out.push({ start: Math.round(seg.t + from * 10), end: Math.round(seg.t + Math.max(from + 10, to) * 10), src: p });
+    });
+    return out;
+  }
+
+  // 말소리(16000Hz)의 a~b(초)를 남자 목소리인지 여자 목소리인지 — 앞머리 2초쯤을 들어 본다
+  function earWho(x, a, b) {
+    const i0 = Math.max(0, Math.round(a * EAR_SR));
+    const y = new Float32Array(Math.max(0, Math.min(x.length, Math.round(Math.min(b, a + 2.5) * EAR_SR)) - i0));
+    // 800Hz 아래만(말의 높이는 그 아래에 있다)
+    const w = (2 * Math.PI * 800) / EAR_SR;
+    const al = Math.sin(w) / Math.SQRT2;
+    const c = Math.cos(w);
+    const a0 = 1 + al;
+    const [b0, b1, a1, a2] = [(1 - c) / 2 / a0, (1 - c) / a0, (-2 * c) / a0, (1 - al) / a0];
+    for (let i = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0; i < y.length; i++) {
+      const x0 = x[i0 + i];
+      const v = b0 * x0 + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1;
+      x1 = x0;
+      y2 = y1;
+      y1 = v;
+      y[i] = v;
+    }
+    const f = [];
+    for (let i = 0; i + 1024 <= y.length; i += 800) f.push(nvPitch(y.subarray(i, i + 1024), EAR_SR));
+    return nvSex(f);
+  }
+
+  // 짧은 말(2.5초 아래)은 높이를 잘못 재기 쉽다 — 쉬지 않고 이어진 앞뒤 말이 같은 목소리면 그 목소리로
+  // (2026-12-11 대만 뉴스: 남자가 이어 하는 말 가운데 'n可以是无限大' 하나만 여자 목소리가 됐다)
+  function earSmooth(lines) {
+    for (let i = 1; i + 1 < lines.length; i++) {
+      const [p, l, n] = [lines[i - 1], lines[i], lines[i + 1]];
+      if (p.who && p.who === n.who && l.who !== p.who && l.end - l.start < 2500 && l.start - p.end < 500 && n.start - l.end < 500) Object.assign(l, { who: p.who, sure: true });
+    }
+  }
+
+  function earWav(x) {
+    const u = new Uint8Array(44 + x.length * 2);
+    const d = new DataView(u.buffer);
+    const put = (at, s) => [...s].forEach((c, i) => d.setUint8(at + i, c.charCodeAt(0)));
+    put(0, 'RIFF');
+    d.setUint32(4, 36 + x.length * 2, true);
+    put(8, 'WAVEfmt ');
+    d.setUint32(16, 16, true);
+    d.setUint16(20, 1, true);
+    d.setUint16(22, 1, true);
+    d.setUint32(24, EAR_SR, true);
+    d.setUint32(28, EAR_SR * 2, true);
+    d.setUint16(32, 2, true);
+    d.setUint16(34, 16, true);
+    put(36, 'data');
+    d.setUint32(40, x.length * 2, true);
+    for (let i = 0; i < x.length; i++) d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+    let s = '';
+    for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+    return btoa(s);
+  }
+
+  // 받아 적은 글이 쓸 만한가: 말 길이에 견줘 터무니없이 길거나(지어낸 말) 같은 말만 되풀이하면 버린다
+  function earGood(text, sec) {
+    const n = (text.match(/[\p{L}\p{N}]/gu) || []).length;
+    if (!n) return false;
+    const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text);
+    return n <= (cjk ? 13 : 32) * sec + 4 && !/(.{1,12}?)\1{6,}/u.test(text);
+  }
+
+  // 소리 하나를 받아 적는다 → { lang, text } (말이 없으면 text ''), 프로그램이 답하지 않으면 null
+  async function earAsk(x, title) {
+    const done = (name, said) => {
+      const lang = EAR_LANG[name] || '';
+      const text = String(said || '').replace(/\s+/g, ' ').trim();
+      return { lang, text: lang && earGood(text, x.length / EAR_SR) ? text : '' };
+    };
+    if (earVia === 'in') {
+      const m = await earIn(earWav(x), title);
+      return m && done(m.lang, m.text);
+    }
+    const body = {
+      messages: [
+        ...(title ? [{ role: 'system', content: title }] : []), // 제목 — 사람 이름을 바로 적게
+        { role: 'user', content: [{ type: 'input_audio', input_audio: { data: earWav(x), format: 'wav' } }] },
+      ],
+      temperature: 0, max_tokens: 300,
+    };
+    try {
+      const m = JSON.parse(await pcMtSend('/v1/chat/completions', body, 25000, EAR_URL)).choices[0].message;
+      return done((/language\s+([A-Za-z]+)/.exec(m.reasoning_content || '') || [])[1], m.content);
+    } catch {
+      return null;
+    }
+  }
+
+  // 새로 들은 대사들을 d.sentences 에 시각 차례로 끼워 넣고 옮긴다
+  function earPut(d, lines) {
+    for (const l of lines) d.sentences.push({ gender: d.lang === 'th' ? thaiSpeakerGender(l.src) : '', ko: null, next: 0, ...l });
+    d.sentences.sort((a, b) => a.start - b.start);
+    d.sentences.forEach((s, i) => {
+      const n = d.sentences[i + 1];
+      s.next = n ? n.start : s.end + 1500;
+    });
+    dubStatus();
+    dubTranslate(d);
+  }
+
+  // 새 소리(첫 시각 t ms)를 앞 소리에 이어 문장으로 나눈다
+  function earHear(e, t, x) {
+    let t1 = t + x.length / 16;
+    // 이미 들은 곳(되감기·화질 바꾸기로 다시 받은 소리)은 빼고
+    const h = e.heard.find(([a, b]) => t >= a - 100 && t < b - 100);
+    if (h) {
+      if (t1 <= h[1] + 200) return;
+      x = x.subarray(Math.round((h[1] - t) * 16));
+      t = h[1];
+      t1 = t + x.length / 16;
+    }
+    if (h) h[1] = t1;
+    else {
+      const near = e.heard.find(([a, b]) => Math.abs(b - t) <= 100);
+      if (near) near[1] = t1;
+      else e.heard.push([t, t1]);
+    }
+    if (e.tail && Math.abs(e.tail.t + e.tail.x.length / 16 - t) <= 100) e.tail.x = earJoin(e.tail.x, x);
+    else {
+      earSplit(e, true);
+      e.tail = { t, x: x.slice() };
+    }
+    e.tailAt = Date.now();
+    earSplit(e, false);
+  }
+  function earSplit(e, end) {
+    if (!e.tail) return;
+    const { t, x } = e.tail;
+    const { segs, rest } = earCut(x, e.hist, end);
+    for (const s of segs) e.segs.push({ t: t + s.a / 16, end: t + s.b / 16, x: x.slice(s.a, s.b), db: s.db, thr: s.thr });
+    e.tail = end ? null : { t: t + rest / 16, x: x.slice(rest) };
+    earPump(e);
+  }
+
+  // 다음에 받아 적을 조각들 — 지금 보는 곳에서 가까운 것부터. 아직 한참 뒤의 말이면 12초쯤까지 이어진 조각들을 한꺼번에: 길게 들을수록
+  // 잘 알아듣고 문장도 온전하다(2026-12-11 대만 뉴스: 짧은 조각 '的强力油水'·'他们是黄用心良苦' → 이어 들으니 '的强力游说'·'他们是用心良苦').
+  // 곧 나올 말이면 늦지 않게 하나씩. 12초를 받아 적는 데 4초쯤 걸린다.
+  function earTake(segs, now, vr, tail) {
+    const list = segs.filter((y) => y.end > now - 300 && y.t < now + 90000).sort((a, b) => a.t - b.t);
+    const first = list[0];
+    if (!first) return [];
+    const lead = (first.t - now) / vr; // 이 말이 나올 때까지 남은 시간
+    const room = Math.min(13000, lead * 1.2);
+    let n = 1;
+    while (n < list.length && list[n].t - list[n - 1].end <= 1200 && list[n].end - first.t <= room) n++;
+    if (n < list.length && list[n].t - list[n - 1].end <= 1200) {
+      // 뒤에도 말이 이어진다 — 절반을 넘긴 곳 가운데 가장 길게 쉰 곳에서 끊는다
+      let cut = n;
+      for (let k = n - 1; k > 0 && list[k - 1].end - first.t >= room * 0.5; k--) if (list[k].t - list[k - 1].end > list[cut].t - list[cut - 1].end) cut = k;
+      n = cut;
+    } else if (n === list.length && lead > 20000 && list[n - 1].end - first.t < 8000 && tail && tail.t - list[n - 1].end <= 1200) return []; // 곧 이어질 말이 온다
+    return list.slice(0, n);
+  }
+  // 이어진 조각들을 하나로(사이는 조용한 소리로 채운다)
+  function earGlue(list) {
+    const t = list[0].t;
+    const n = Math.max(...list.map((s) => Math.round((s.t - t) * 16) + s.x.length));
+    const x = new Float32Array(n);
+    const db = new Float32Array(Math.ceil(n / EAR_FR)).fill(-99);
+    for (const s of list) {
+      x.set(s.x, Math.round((s.t - t) * 16));
+      const at = Math.round((s.t - t) / 10);
+      for (let i = 0; i < s.db.length && at + i < db.length; i++) db[at + i] = s.db[i] - s.thr;
+    }
+    return { t, end: list[list.length - 1].end, x, db, thr: 0 };
+  }
+
+  // 들은 소리를 하나씩 받아 적는다.
+  async function earPump(e) {
+    const d = e.d;
+    if (e.busy || e.stopped) return;
+    const v = d.video;
+    const now = v.currentTime * 1000;
+    e.segs = e.segs.filter((s) => s.end > now - 90000);
+    const take = earTake(e.segs, now, Math.max(1, v.playbackRate || 1), e.tail);
+    if (!take.length) return;
+    e.busy = true;
+    e.segs = e.segs.filter((y) => !take.includes(y));
+    const s = earGlue(take);
+    const r = await earAsk(s.x, (ytMeta.get(d.videoId) || {}).title || '');
+    e.busy = false;
+    if (e.stopped || d !== dub) return;
+    if (!r) {
+      earAt = 0;
+      if (++e.fails > 3 || !(await earReady())) return earGiveUp(e, earState === 'slow' ? '이 컴퓨터에서는 듣기가 느려서 껐습니다' : '듣기가 답하지 않음');
+    } else {
+      e.fails = 0;
+      e.done++;
+      if (r.text) earGot(e, s, r);
+    }
+    if (!e.stopped) earPump(e);
+  }
+  function earGot(e, s, r) {
+    const d = e.d;
+    const sec = (s.end - s.t) / 1000;
+    // 내 언어로 하는 말은 옮길 것이 없다. 처음 들은 말이 거의 다 내 언어면 내 언어 영상이다.
+    if (YT_MY_RE.test(r.lang)) {
+      e.mine += sec;
+      if (e.mine > 12 && e.mine > e.other * 4) {
+        ytSpoken.set(d.videoId, YT_MY);
+        earGiveUp(e, MY_KO ? '한국어 영상이라 한국어 자막을 덧붙이지 않습니다' : '내 언어 영상이라 자막을 덧붙이지 않습니다');
+      }
+      return;
+    }
+    e.other += sec;
+    e.langs[r.lang] = (e.langs[r.lang] || 0) + sec;
+    d.lang = Object.keys(e.langs).reduce((a, b) => (e.langs[b] > e.langs[a] ? b : a));
+    const lines = earLines(s, r.text);
+    for (const l of lines) {
+      const who = nvUse() ? earWho(s.x, (l.start - s.t) / 1000, (l.end - s.t) / 1000) : '';
+      if (who) Object.assign(l, { who, sure: true });
+    }
+    earSmooth(lines);
+    earPut(d, lines);
+  }
+
+  function earStop(e) {
+    if (e.stopped) return;
+    e.stopped = true;
+    clearInterval(e.timer);
+    document.removeEventListener('lzk-yt-ear-part', e.onPart);
+    earPage('off');
+    earClose();
+  }
+  // 들을 수 없다 — 이 영상 자리는 크롬 실시간 자막에 내준다
+  function earGiveUp(e, why) {
+    const d = e.d;
+    earStop(e);
+    if (d !== dub) return;
+    if (d.sentences.length) return; // 지금까지 들은 것은 그대로 둔다
+    if (d.auto) return dubStop();
+    d.status = why;
+    d.failed = true;
+    dubStatus();
+  }
+
+  function earTick(e) {
+    const d = e.d;
+    if (d !== dub) return earStop(e);
+    const v = d.video;
+    if (v.closest('.html5-video-player')?.classList.contains(RC.youtube.adShowing)) {
+      e.since = Date.now();
+      return;
+    }
+    const sid = earPage('on');
+    if (sid == null) return earGiveUp(e, '소리를 받는 부분이 없음 — 이 페이지를 새로고침하세요');
+    if (!sid && Date.now() - e.since > 15000) return earGiveUp(e, '영상의 소리를 받지 못함 — 이 페이지를 새로고침하세요');
+    if (sid) e.since = Date.now();
+    // 끝까지 다 받았거나 한동안 새 소리가 없다 — 남은 말끝도 받아 적는다
+    if (e.tail && Date.now() - e.tailAt > 4000 && (v.duration * 1000 - (e.tail.t + e.tail.x.length / 16) < 1500 || Date.now() - e.tailAt > 12000)) earSplit(e, true);
+    earPump(e);
+  }
+
+  // 자막이 없는 유튜브 영상을 듣기 시작한다 → 들을 수 있으면 true
+  async function earStart(d) {
+    if (!YOUTUBE || YT_MY_RE.test(ytSpoken.get(d.videoId) || '') || typeof OfflineAudioContext !== 'function') return false;
+    // 듣기 모델이 모르는 말(벵골어·타밀어·텔루구어·크메르어·라오어·미얀마어·히브리어·우르두어·몽골어)은 가장 가까운 언어로
+    // 잘못 받아 적는다 — 벵골어 영상 46QMHJmrqO4 를 힌디어로 13문장 받아 엉뚱한 한국어를 띄웠다(2026-12-13). 제목 글자로
+    // 그런 언어가 분명하면 듣지 않는다(자동이면 조용히 비킨다).
+    const sl = earScriptLang(ytMeta.get(d.videoId));
+    if (sl && !EAR_CAN.has(sl)) {
+      d.status = `${builtinName(sl)} 말은 아직 듣고 옮기지 못합니다`;
+      return false;
+    }
+    if (!(await earReady()) || d !== dub || earPage('hook') == null) return false;
+    const e = { d, sid: 0, kind: '', init: null, buf: null, off: 0, tail: null, tailAt: 0, hist: [], heard: [], segs: [], langs: {}, mine: 0, other: 0, done: 0, fails: 0, since: Date.now(), chain: Promise.resolve() };
+    d.ear = e;
+    d.asr = true; // 기계가 받아 적은 글 — 화면에 박힌 자막이 있으면 그쪽을 보인다(hsTick)
+    d.status = earSaying();
+    e.onPart = (ev) => {
+      const p = ev.detail;
+      if (e.stopped || !p || !p.bytes) return;
+      if (p.sid !== e.sid) Object.assign(e, { sid: p.sid, init: null, buf: null, kind: '' });
+      for (const c of earFeed(e, { ...p, bytes: new Uint8Array(p.bytes) })) {
+        e.chain = e.chain.then(() => e.stopped || earDecode(c.file).then((x) => e.stopped || earHear(e, c.t, x))).catch((err) => warnNote(`[${APP_NAME}] 소리를 풀지 못함:`, err && err.message));
+      }
+    };
+    document.addEventListener('lzk-yt-ear-part', e.onPart);
+    // 확장 안의 듣기는 모델을 올리는 데 5~10초 걸린다 — 첫 소리가 모이는 동안 미리 올려 두게(안 그러면 둘째 문장을 놓쳤다)
+    if (earVia === 'in') earOpen().then((p) => p && p.post({ c: 'warm' }));
+    e.timer = setInterval(() => earTick(e), 500);
+    earTick(e);
+    return !e.stopped;
   }
 
   function ytMountButton() {
@@ -9443,7 +10822,8 @@
       st.textContent = YOUTUBE ? '꺼짐 — 자막을 미리 받아 한국어로 옮겨 보여 줍니다' : '꺼짐 — 켜 두면 다음 영상으로 넘겨도 계속 한국어 자막';
     else if (hsHere) {
       const late = hs.vd && typeof hs.vd === 'object' ? ` · 영상을 ${Math.round(hs.vd.D / 100) / 10}초 늦춰 자막 시각을 맞춤` : '';
-      st.textContent = `화면에 박힌 ${hsLangName(hs.last)} 자막을 읽어 옮기는 중 · ${hs.lines}줄${late} (번역 도우미)`.replace('  ', ' ');
+      const said = !dubCfg.voiceOn || !nvUse() ? '' : nvState !== 'ready' ? ` · 새 목소리 준비 중${nvPct ? ` ${nvPct}%` : ''}` : hs.spoken ? ` · 읽음 ${hs.spoken}, 건너뜀 ${hs.skipped || 0}` : '';
+      st.textContent = `화면에 박힌 ${hsLangName(hs.last)} 자막을 읽어 옮기는 중 · ${hs.lines}줄${late} (번역 도우미)${said}`.replace('  ', ' ');
     }
     else if (!mine || dub.failed) st.textContent = `${mine ? `${dub.status} ` : liveHere ? '자막 파일이 없는 영상 · ' : '켜짐 · '}${liveNote()}`;
     else if (!dub.sentences.length) st.textContent = dub.status;
@@ -9455,8 +10835,8 @@
       const waiting = dub.translating || dub.sentences.some((s) => !s.ko && !s.tried);
       const mode = dubCfg.voiceOn ? '자막 + 목소리' : '한국어 자막';
       // 목소리로 읽은 문장과 너무 밀려 건너뛴 문장 — 건너뜀이 많으면 '최대 빠르기' 를 올리면 된다.
-      const said = dubCfg.voiceOn && dub.spoken ? ` · 읽음 ${dub.spoken}, 건너뜀 ${dub.skipped || 0}` : '';
-      st.textContent =
+      const said = dubCfg.voiceOn && nvUse() && nvState !== 'ready' ? ` · 새 목소리 준비 중${nvPct ? ` ${nvPct}%` : ''}` : dubCfg.voiceOn && dub.spoken ? ` · 읽음 ${dub.spoken}, 건너뜀 ${dub.skipped || 0}` : '';
+      st.textContent = dub.ear ? `소리를 직접 듣고 옮기는 중 · ${lang} ${n}문장${dub.auto ? ' · 자동' : ''}${said}` :
         waiting && done < n
           ? `${lang} → 한국어 번역 중 ${done}/${n}`
           : `${mode} · ${lang} ${n}문장` + (done < n ? ` (못 옮긴 ${n - done})` : '') + (dub.auto ? ' · 자동' : '') + said;
@@ -9481,13 +10861,56 @@
     auto.value = '';
     auto.textContent = '자동 (가장 좋은 것)';
     sel.appendChild(auto);
+    if (nvHave()) {
+      const o = document.createElement('option');
+      o.value = NV_ID;
+      o.textContent = '새 목소리 (이 PC 에서 만듦 · 남녀 · 감정)';
+      sel.appendChild(o);
+    }
     for (const v of dubVoices()) {
       const o = document.createElement('option');
       o.value = v.name;
       o.textContent = v.name.replace(/^Microsoft /, '') + (v.localService ? '' : ' (온라인)');
       sel.appendChild(o);
     }
-    sel.value = dubVoices().some((v) => v.name === dubCfg.voice) ? dubCfg.voice : '';
+    sel.value = (dubCfg.voice === NV_ID && nvHave()) || dubVoices().some((v) => v.name === dubCfg.voice) ? dubCfg.voice : '';
+  }
+
+  // '더 자연스러운 더빙 목소리'·'자막이 없는 영상도 옮기기' 를 받는 줄 — 다 받았거나 못 쓰는 컴퓨터면 보이지 않는다.
+  // (받은 것을 지우는 단추는 도구 막대의 확장 창에 있다 — popup.js)
+  const LOCAL_SAY = {
+    voice: ['더 자연스러운 더빙 목소리', '남자·여자 목소리와 감정을 살려 말합니다'],
+    ear: ['자막이 없는 영상도 옮기기', '이 컴퓨터가 영상 소리를 듣고 자막을 만듭니다'],
+  };
+  const LOCAL_FAIL = { net: '받지 못했습니다 — 인터넷을 확인하고 다시 눌러 주세요', disk: '디스크에 빈자리가 모자랍니다', bad: '파일이 잘못 왔습니다 — 다시 눌러 주세요' };
+  function localPaint(box) {
+    for (const [p, [name, hint]] of Object.entries(LOCAL_SAY)) {
+      const i = localPacks && localPacks[p];
+      const was = box.querySelector(`[data-p="${p}"]`);
+      const can = i && i.can && !i.bad && (p === 'voice' ? !!nvLang() : YOUTUBE);
+      const fresh = can && i.ready && was && was.dataset.st === 'get'; // 막 다 받았다
+      if (!can || (i.ready && !fresh && !(was && was.dataset.st === 'done'))) {
+        if (was) was.remove();
+        continue;
+      }
+      const row = was || document.createElement('div');
+      if (!was) {
+        row.dataset.p = p;
+        row.append(...['b', 'div', 'button'].map((t) => document.createElement(t)));
+        row.firstChild.textContent = name;
+        row.lastChild.addEventListener('click', () => localLoad(row.dataset.st === 'get' ? 'stop' : 'get', p).then(() => localPaint(box)));
+        box.appendChild(row);
+      }
+      row.dataset.st = i.ready ? 'done' : i.getting ? 'get' : '';
+      const pct = Math.floor((i.have / i.total) * 100);
+      const say = (el, t) => el.textContent === t || (el.textContent = t);
+      const [, note, btn] = row.children;
+      say(note, i.ready ? (p === 'ear' ? '준비 끝 — 이 페이지를 새로고침하면 시작합니다' : '준비 끝') : i.getting ? `받는 중 ${pct}%` : LOCAL_FAIL[i.fail] || hint);
+      btn.hidden = i.ready;
+      say(btn, i.getting ? '멈추기' : pct > 0 ? `이어받기 (${pct}%)` : `무료로 내려받기 (${(i.total / 1e9).toFixed(1)} GB)`);
+    }
+    clearTimeout(box.lzkTimer);
+    if (box.querySelector('[data-st="get"]')) box.lzkTimer = setTimeout(() => box.isConnected && localLoad().then(() => localPaint(box)), 1000);
   }
 
   function dubBuildPanel(video) {
@@ -9556,15 +10979,16 @@
     const vl = el('label', '', '목소리');
     const sel = el('select');
     sel.addEventListener('change', () => {
+      dubHush(); // 앞 목소리로 읽던 것을 멈춘다
       dubCfg.voice = sel.value;
       saveDubCfg();
     });
     vl.appendChild(sel);
     voiceBox.append(
       range('영상 소리', 'videoVol', (v) => {
-        if (dub && dub.video === video && dub.ducked) video.volume = v;
+        if ((dub && dub.video === video && dub.ducked) || (hs && hs.v === video && hs.duck && hs.duck.ducked)) video.volume = v;
       }),
-      range('번역 소리', 'dubVol'),
+      range('번역 소리', 'dubVol', (v) => nvPost({ c: 'vol', v })),
       // 대본이 말소리보다 길 때 얼마나 빨리 읽을지. 높이면 덜 건너뛰지만 알아듣기 어려워진다.
       range('최대 빠르기', 'maxSpeed', null, 100, 250),
       vl
@@ -9584,7 +11008,8 @@
       // 크롬 설정의 '실시간 번역'(사용자 2026-11-03: 이 창에서 껐다 켜게). 상태는 도우미가 읽은 크롬 설정(liveCc.tr).
       check("크롬 '실시간 번역' (끄면 한국어 영상엔 자막을 안 띄우고, 외국어는 단어집으로 옮김)", 'chromeTr', chromeLiveTranslate),
       // 다른 사이트는 '한국어 자막 켜기' 자체가 자동(켜 두면 영상마다)이라 따로 두지 않는다.
-      ...(YOUTUBE ? [check('외국어 영상은 한국어 자막 자동으로 (사람이 만든 한국어 CC 가 있으면 그것을)', 'autoSubs')] : [])
+      ...(YOUTUBE ? [check('외국어 영상은 한국어 자막 자동으로 (사람이 만든 한국어 CC 가 있으면 그것을)', 'autoSubs')] : []),
+      el('div', 'lzk-dub-local')
     );
     // 창 안의 클릭·키가 영상(재생·멈춤, 화살표 = 앞뒤로 감기)으로 새지 않게.
     for (const t of ['click', 'mousedown', 'keydown', 'keyup', 'wheel']) p.addEventListener(t, (e) => e.stopPropagation());
@@ -9604,9 +11029,18 @@
     dubSyncPanel();
     dubStatus();
     const r = anchor.getBoundingClientRect();
-    const h = dubPanel.offsetHeight || 300;
-    dubPanel.style.left = `${Math.max(8, Math.min(window.innerWidth - 288, r.right - 270))}px`;
-    dubPanel.style.top = `${r.top - h - 10 > 8 ? r.top - h - 10 : Math.min(window.innerHeight - h - 8, r.bottom + 8)}px`;
+    const panel = dubPanel;
+    const place = () => {
+      const h = panel.offsetHeight || 300;
+      panel.style.left = `${Math.max(8, Math.min(window.innerWidth - 288, r.right - 270))}px`;
+      panel.style.top = `${Math.max(8, r.top - h - 10 > 8 ? r.top - h - 10 : Math.min(window.innerHeight - h - 8, r.bottom + 8))}px`;
+    };
+    place();
+    localLoad().then((i) => {
+      if (!i || !panel.isConnected) return;
+      localPaint(panel.querySelector('.lzk-dub-local'));
+      place(); // 줄이 늘어 키가 커졌다
+    });
   }
 
   // 다른 사이트: 영상 위에 마우스를 올리면 '한국어 자막' 단추.
@@ -9872,7 +11306,7 @@
     if (YOUTUBE) ytLearnSpoken();
     const korean = ytKoreanVideo();
     // 화면에 박힌 자막을 읽어 옮기는 영상이면 그쪽이 정확하다(타이밍·글자 모두) — 실시간 자막은 띄우지 않는다.
-    const quiet = !want || dubOwns(v) || korean || hsOwns(v);
+    const quiet = !want || dubOwns(v) || korean || hsBusy(v);
     if (quiet) {
       if (want) liveVideo = null;
       if (korean) {
@@ -9890,7 +11324,7 @@
       if (quiet) return;
       if (text) liveHad = true;
       liveSetState(state === 'quiet' && liveHad ? 'pause' : state);
-      if (dubOwns(v) || hsOwns(v) || (!YOUTUBE && !dubCfg.pageSubs)) return;
+      if (dubOwns(v) || (hsOwns(v) && (hs.showing || hsBusy(v))) || (!YOUTUBE && !dubCfg.pageSubs)) return;
       if (!liveHinted && state === 'ccoff') {
         liveHinted = true;
         liveHintUntil = Date.now() + 9000;
@@ -9973,6 +11407,36 @@
   let hsNext = 0;
   let hsFails = 0;
   const hsOwns = (v) => !!(hs && hs.on && hs.v === v);
+  // 정말 박힌 자막인가: 자막은 말하는 동안 줄줄이 나온다. 뉴스 화면의 글 판·아래 띠를 자막으로 잘못 알면(2026-12-11 대만 뉴스
+  // RjIEvNy34pI — 37초에 4줄) 원래 소리만 줄고(더빙을 켰을 때) 실시간 자막도 막혀 아무것도 안 나왔다. 맡은 지 20초가 지났는데 최근
+  // 30초에 읽은 줄이 넷이 안 되면 실시간 자막에 자리를 내주고 소리도 되돌린다(읽기는 계속 — 줄이 다시 나오면 다시 맡는다).
+  function hsBusy(v) {
+    if (!hsOwns(v)) return false;
+    const t = v.currentTime * 1000;
+    const vr = Math.max(1, v.playbackRate || 1);
+    if (hs.busyT == null || Math.abs(t - hs.busyT) > 5000 * vr) hs.busyFrom = t; // 막 맡았거나 넘겼다
+    hs.busyT = t;
+    // 듣고 받아 적은 대사(earStart)가 있으면 처음부터 — 들은 말과 같은 글이라 진짜 자막임이 드러난 뒤에 넘겨받는다
+    const ear = !!(dub && dub.ear && dubOwns(v) && dub.sentences.length);
+    if (t - hs.busyFrom < 20000 * vr && !ear) return true;
+    hs.goods = (hs.goods || []).filter((x) => Math.abs(t - x.t) < 60000 * vr);
+    const recent = hs.goods.filter((x) => x.t <= t + 5000 && x.t > t - 30000 * vr);
+    return (ear ? recent.filter((x) => hsSpoken(x)) : recent).length >= 4;
+  }
+  // 화면에서 읽은 줄이 그때 들은 말과 같은가(글자의 4할 넘게 — 간체와 번체가 섞여도 절반쯤은 같은 글자다). 진짜 자막은 하는 말을
+  // 그대로 적은 것이고, 뉴스의 글 판·아래 띠는 그때 하는 말과 다르다(2026-12-11 RjIEvNy34pI — 글 판을 1분에 네 줄 넘게 읽어 자막 행세를 했다).
+  function hsSpoken({ t, text }) {
+    const letters = (x) => (String(x).toLowerCase().match(/[\p{L}\p{N}]/gu) || []);
+    const heard = new Set(letters(dub.sentences.filter((s) => s.end > t - 3000 && s.start < t + 1500).map((s) => s.src).join(' ')));
+    const read = letters(text);
+    if (read.length < 3) return false;
+    if (/\p{Script=Han}/u.test(text)) return read.filter((c) => heard.has(c)).length >= read.length * 0.4;
+    // 낱말을 띄어 쓰는 글자는 낱말로 견준다(글자는 거의 다 겹친다)
+    const words = (x) => new Set(String(x).toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []);
+    const said = words(dub.sentences.filter((s) => s.end > t - 3000 && s.start < t + 1500).map((s) => s.src).join(' '));
+    const list = [...words(text)];
+    return list.filter((w) => said.has(w)).length >= list.length * 0.4;
+  }
   const HS_CJK = /[㐀-鿿豈-﫿]/g;
 
   // 띠(px, w×h — 영상 높이 360 기준)에서 자막 줄 상자 { x, y, w, h, sig } 또는 null.
@@ -10290,7 +11754,7 @@
   const hsMine = (l) => !!l && (l === hsNorm(MY) || (/^(zh|yue)/.test(MY2) && /^(zh|yue)/.test(l)));
   const hsLangName = (c) => {
     if (!c) return '';
-    if (/^zh|^yue/.test(c)) return c === 'zh-CN' ? '중국어' : c === 'yue' ? '광둥어' : '중국어(번체)';
+    if (/^zh|^yue/.test(c)) return c === 'zh-CN' || c === 'zh' ? '중국어' : c === 'yue' ? '광둥어' : '중국어(번체)';
     try {
       return new Intl.DisplayNames(['ko'], { type: 'language' }).of(c) || c;
     } catch {
@@ -10395,6 +11859,8 @@
     }
     const phrased = await phraseMine(text, lang, 300); // 문장 용어집 먼저 — 한 줄이라 오래 기다리지 않는다
     if (phrased) return phrased;
+    const pc = await pcMt(text, lang); // PC 번역기(켜져 있으면)
+    if (pc) return pc;
     text = subPrep(text, lang); // 속어·욕·상표·글자 인식 실수를 구글이 아는 말로(아래 SUB_PREP)
     if (MY_KO && usesAI(cfg.pageEngine) && aiKey()) return (await translateToKorean([text], from, { talk: true }))[0] || '';
     const learned = await learnFor(text, lang); // 배운 말 표(learnNow 위 설명)
@@ -10504,10 +11970,15 @@
           if (hsMine(from)) {
             // 내 언어 자막 — 옮길 것이 없다. 두 번이면 이 영상은 더 읽지 않는다.
             good = false;
+            st.mineSeen = (st.mineSeen || 0) + 1;
             if (sl.lang) st.mine = true;
           } else {
             st.hits++;
             st.lines++;
+            (st.goods || (st.goods = [])).push({ t: st.v.currentTime * 1000, text: j.text });
+            // 한국어일 수도 있던 영상(ytMaybe)에서 박힌 외국어 자막을 네 줄, 언어까지 굳혀 읽었고 내 언어 줄은 한 번도 없었다 — 외국 영상이다.
+            // 한국 영상에 박힌 영어 간판·가사 몇 줄로는 바꾸지 않는다(한국어 줄이 먼저 읽히면 그 영상은 더 읽지 않는다).
+            if (sl.lang && st.hits >= 4 && !st.mineSeen && ytMaybe()) ytFlipForeign(from);
             if (!st.on && (st.hits >= 2 || (j.conf >= 80 && (j.text.match(/\p{L}/gu) || []).length >= 6))) {
               st.on = true;
               if (st.v === liveVideo) liveVideo = null; // 실시간 자막을 띄우던 영상 — 이제 이쪽이 쓴다
@@ -10547,7 +12018,7 @@
         if (st.vd && typeof st.vd === 'object') return; // 늦춰 보여 주는 중 — 띄우기는 보이는 화면 시각에 맞춰(hsRenderDelayed)
         // 줄이 번역보다 먼저 사라졌어도(1~2초짜리 자막) 방금까지 보이던 줄이면 띄운다 — hsRender 가 잠깐 더 둔다.
         // 예전에는 늦게 온 번역을 버려서, 짧은 대사가 이어지는 장면은 읽어 놓고도 한 줄도 못 보였다.
-        if (good && ko && st.on && !(st.seen && hsSame(st.seen, f)) && Date.now() - st.readAt < 2500) hsShow(st, mine);
+        if (good && ko && st.on && !hsYields(st) && !(st.seen && hsSame(st.seen, f)) && Date.now() - st.readAt < 2500) hsShow(st, mine);
         hsRender();
       },
       onerror: failed,
@@ -10555,12 +12026,32 @@
     });
   }
 
+  // 이 PC 용 판의 '모으기'(collect.js — 웹스토어판·시험판에는 없다)가 화면에 박힌 두 언어 자막(위 베트남어 줄 + 아래 한국어 줄
+  // 같은 것 — 2026-12-12 사용자)을 읽어 자동 학습 공간에 모을 때 쓰는 도구. 확장의 조각들끼리만 보이는 자리(격리된 세계)에 둔다 —
+  // 페이지는 못 본다. 웹스토어판에서는 쓰는 곳이 없다.
+  globalThis.lzkHsKit = {
+    grab: (v) => hsGrab(v, false),
+    crop: hsCrop,
+    same: hsSame,
+    langs: (key) => hsGuessLangs(key),
+    helperOk: () => hsHelperOk,
+    ad: (v) => !!(YOUTUBE && v.closest('.html5-video-player')?.classList.contains(RC.youtube.adShowing)),
+  };
+
   // 지금 화면의 줄이 읽어 옮긴 줄과 같으면 그 번역을. 줄이 바뀌었거나 사라졌으면 내리되, 띄운 지 얼마 안 된 번역은
   // 조금 더 둔다 — 짧은 자막은 번역이 0.4~1초 늦게 떠서 읽기도 전에 사라졌다(사용자 2026-11-20). 새 번역은 바로 바뀐다.
+  // 받아 적은 대사(자동 자막·earStart)가 자막 자리를 쓰는 중인가 — 화면의 글이 진짜 자막인지 아직 모르거나 아니다
+  const hsYields = (st) => dubOwns(st.v) && dub.sentences.length > 0 && !hsBusy(st.v);
+
   function hsRender() {
     const st = hs;
     if (!st) return;
     if (st.vd && typeof st.vd === 'object') return; // 늦춰 보여 주는 중 — 그림을 그릴 때마다 hsRenderDelayed
+    if (hsYields(st)) {
+      st.showing = false;
+      st.shown = null;
+      return;
+    }
     const r = st.read;
     const now = Date.now();
     if (st.on && st.seen && r && r.good && r.ko && hsSame(st.seen, r)) hsShow(st, r);
@@ -10594,7 +12085,8 @@
 
   function hsTick() {
     // 내 언어 자막인 영상은 읽어 보고 알면(hsMine → st.mine) 그 영상만 쉰다(예전에는 중국어 사용자면 늘 껐다).
-    if (!RC.video.hsOn || !dubCfg.subs) return hsStop();
+    // 자막 보이기를 껐어도 더빙을 켰으면 읽는다 — 글은 안 보이고(dubShowSub) 목소리만 나온다.
+    if (!RC.video.hsOn || !(dubCfg.subs || (dubCfg.voiceOn && nvUse()))) return hsStop();
     if (!hsHelperOk) {
       // 도우미가 잠깐 답하지 않는 것(글자 읽기로 바쁨)만으로 2초 늦춘 화면을 끊지 않는다 — 15초까지 기다린다
       if (hs && hs.vd && typeof hs.vd === 'object') {
@@ -10610,22 +12102,34 @@
     // 끊으면 그림·소리가 2초 건너뛰고, 돌아오면 다시 멈칫한다.
     if (!v && hs && hs.v.isConnected && !hs.v.ended && (hs.v.paused || (hs.vd && typeof hs.vd === 'object'))) v = hs.v;
     if (!(YOUTUBE || dubCfg.pageSubs) || !v) return hsStop();
+    if (YOUTUBE && v.closest(RC.youtube.inlinePreview)) return hsStop(); // 마우스를 올려 도는 미리보기
     if (YOUTUBE && v.closest('.html5-video-player')?.classList.contains(RC.youtube.adShowing)) return hsStop();
     // 자막 파일 자막(dub)이 문장을 가졌으면 그쪽. 아직 받는 중(광고 기다림 등, 문장 0)이면 화면 자막을 먼저 읽는다 —
     // 시험 크롬에서 자막 파일이 없는 이 드라마도 '광고가 끝나면 시작합니다…' 로 10~30초를 붙잡고 있었다.
     // 자동 자막(asr, 기계 받아쓰기)뿐이면 화면 자막도 읽는다 — 있으면 사람이 쓴 그쪽을 보인다(dubTick 이 비켜 준다).
-    if ((dubOwns(v) && dub.sentences.length && !dub.asr) || ytKoreanVideo()) return hsStop();
-    const key = `${YOUTUBE ? ytVideoId() : v.currentSrc}|${location.pathname}|${ttItemId(v)}`;
+    if ((dubOwns(v) && dub.sentences.length && !dub.asr) || (ytKoreanVideo() && !ytMaybe())) return hsStop();
+    const key = `${(YOUTUBE && ytVideoId()) || v.currentSrc}|${location.pathname}|${ttItemId(v)}`;
     if (!hs || hs.v !== v || hs.key !== key) {
       hsStop();
       hs = { v, key, on: false, hits: 0, lines: 0, ticks: 0, miss: 0, seen: null, cand: null, same: 0, read: null, busy: false, showing: false,
         shown: null, shownAt: 0, slots: [], cands: null, detects: 0, last: '', mine: false };
     }
     const st = hs;
+    // 듣고 옮기는 영상(earStart)에서 화면의 글을 여덟 줄 읽었는데 들은 말과 같은 것이 하나도 없다 — 자막이 아니다. 그만 읽는다(PC 가 바쁘다).
+    if (!st.mine && dub && dub.ear && dubOwns(v) && dub.sentences.length > 5 && st.goods && st.goods.length >= 8 && !st.goods.some(hsSpoken)) st.mine = true;
     if (st.tainted || st.mine || v.paused || v.seeking) return hsRender();
     const late = st.vd && typeof st.vd === 'object'; // 2초 늦춰 보여 주는 중(vdStart) — 줄마다 나타나고 사라진 시각을 적어 둔다
+    // 자막이 아닌 글(뉴스 글 판)을 자막으로 알고 늦췄는데 받아 적은 대사는 꾸준히 나온다 — 늦추기를 거두고 그쪽에 넘긴다
+    if (late && st.on && dubOwns(v) && !hsBusy(v)) {
+      const t = v.currentTime * 1000;
+      if (dub.sentences.filter((s) => s.start <= t && s.start > t - 30000).length >= 4) {
+        vdStop();
+        st.vdNext = Date.now() + 30000;
+        return hsRender();
+      }
+    }
     // 자막을 맡았는데 아직 늦추지 않았으면(사용자가 이 페이지를 아직 한 번도 누르지 않아 소리 길이 막혔던 경우 등) 다시
-    if (st.on && !st.vd && Date.now() > (st.vdNext || 0)) vdStart(st);
+    if (st.on && !st.vd && Date.now() > (st.vdNext || 0) && (hsBusy(v) || !dubOwns(v))) vdStart(st);
     // 짧게 스쳐 한 번만 보인 줄 — 처음 본 순간 잘라 둔 그림으로 읽는다(앞 읽기가 끝난 뒤). 보이는 화면이 이미 지나간 줄,
     // 밀린 것(어수선한 장면에서 가운데 짧은 무늬가 줄줄이 잡힐 때)은 버린다 — 늦게 읽어 봐야 띄울 때가 없다.
     if (late && st.wait && st.wait.length && (!st.busy || hsJump(st))) {
@@ -10757,7 +12261,10 @@
   function hsSeekTo(st, t) {
     if (!st || !st.tl) return;
     st.tl = st.tl.filter((s) => s.b < t - 50);
-    for (const s of st.tl) s.closed = true;
+    for (const s of st.tl) {
+      s.closed = true;
+      if (s.read && s.read.line) s.read.line.said = false; // 되감으면 다시 말한다
+    }
     st.seg = null;
     st.wait = [];
     st.cand = null;
@@ -10875,8 +12382,13 @@
   async function vdStart(st) {
     const D = RC.video.hsDelayMs;
     const v = st.v;
+    if (dub && dub.ear && dubOwns(v) && dub.sentences.length && !hsBusy(v)) return; // 듣고 옮기는 중 — 진짜 자막이 꾸준히 읽힐 때만 늦춘다
     if (!(D > 0) || vd || st.vd || typeof v.requestVideoFrameCallback !== 'function' || typeof createImageBitmap !== 'function') return;
     if (typeof AudioContext !== 'function') return;
+    // 한국어일 수도 있는 영상(ytMaybe — 사람이 만든 내 언어 자막뿐)은 외국 영상으로 굳기 전에는 늦추지 않는다 — 박힌 한국어 자막이 있는
+    // 진짜 한국 영상이 2초 늦게 나오면 안 된다(사용자 2026-11-03·11-18: 한국 영상에는 아무것도). 굳으면 위(hs.on)에서 다시 부른다.
+    // 외국 영상으로 막 바꿔 사람이 만든 내 언어 자막을 받는 중이면 그것도 기다린다 — 늦췄다가 1초 만에 거두면 화면이 멈칫했다(d4nefXmRDyg).
+    if (ytMaybe() || (YOUTUBE && ytFlipped.has(ytVideoId()) && dubMayOwn(v) && !dub.sentences.length && !dub.ear && !dub.failed)) return;
     st.vd = 'starting';
     const later = () => {
       if (st.vd === 'starting') st.vd = null;
@@ -10908,7 +12420,7 @@
     cv.style.cssText = 'position:absolute;display:block;pointer-events:none;background:#000;margin:0;padding:0;border:0;max-width:none;max-height:none;';
     const me = { v, st, D, cv, g: cv.getContext('2d'), src, delay: null, q: [], cur: null, shownMt: null, paused: false, pauseAt: 0, lag: 0,
       lastCap: -1e9, fit: 'contain', look: 0, dirty: true, rv: 0, raf: 0, off: [], ro: null, ending: 0,
-      mt0: v.currentTime * 1000, gotMt: null, chk: performance.now(), dark: 0, fails: 0 };
+      mt0: v.currentTime * 1000, gotMt: null, chk: performance.now(), dark: 0, fails: 0, src0: v.currentSrc };
     me.delay = vdDelayNode(me);
     src.connect(me.delay);
     me.delay.connect(vdAc.destination);
@@ -10929,6 +12441,7 @@
     on(v, 'playing', () => vdPause(me, false));
     on(v, 'seeking', () => vdSeek(me));
     on(v, 'seeked', () => vdFreeze(me));
+    on(v, 'emptied', () => vdNewSource(me)); // 같은 <video> 에 다른 영상이 들어온다
     on(document, 'fullscreenchange', () => vdLook(me));
     try {
       me.ro = new ResizeObserver(() => vdLook(me));
@@ -10953,6 +12466,7 @@
 
   function vdPause(me, p) {
     if (vd !== me || me.paused === p) return;
+    nvHold(p);
     if (p) {
       me.paused = true;
       me.pauseAt = performance.now();
@@ -10967,6 +12481,7 @@
   // 넘겼다: 모아 둔 그림과 소리(지연 줄)를 비우고 넘긴 자리부터 다시 2초를 모은다.
   function vdSeek(me) {
     if (vd !== me) return;
+    if (me.st.duck && me.st.duck.ducked) nvHush();
     for (const f of me.q) f.bmp.close();
     me.q = [];
     me.mt0 = me.v.currentTime * 1000; // 넘긴 자리부터 다시 잰다(vdCheck)
@@ -11024,7 +12539,18 @@
     );
   }
 
+  // 같은 <video> 에 다른 영상이 들어왔다 — 유튜브 첫 화면 미리보기는 칸 하나를 영상마다 돌려 쓴다. 모아 둔 앞 영상의 2초를
+  // 새 영상 위에 그리지 않게 바로 거두고(2026-12-12 사용자: 다음 미리보기에 앞 영상이 1~2초 먼저 나온 뒤 제 화면), 읽은 줄도
+  // 앞 영상 것이니 화면 자막 읽기도 처음부터.
+  function vdNewSource(me) {
+    if (vd !== me) return;
+    const st = me.st;
+    vdStop();
+    if (hs === st) hsStop();
+  }
+
   function vdDraw(me) {
+    if (me.v.currentSrc !== me.src0) return vdNewSource(me);
     const now = performance.now();
     if (now - me.look > 500) vdLook(me);
     const target = vdNow(me) - me.D;
@@ -11040,7 +12566,10 @@
       me.dirty = true;
     }
     if (me.dirty && me.cur) vdPaint(me, me.cur.bmp, me.cur.bmp.width, me.cur.bmp.height);
-    if (me.st.vd === me && me.shownMt != null) hsRenderDelayed(me.st, me.shownMt);
+    if (me.st.vd === me && me.shownMt != null) {
+      hsRenderDelayed(me.st, me.shownMt);
+      if (!me.paused) nvHs(me.st, me.shownMt);
+    }
     if (me.ending && !me.q.length && now > me.ending) return vdStop();
     if (now - me.chk > 1000) vdCheck(me, now);
   }
@@ -11166,6 +12695,10 @@
     vd = null;
     const st = me.st;
     if (st.vd === me) st.vd = null;
+    if (st.duck && st.duck.ducked) {
+      dubDuck(st.duck, false);
+      nvHush();
+    }
     if (st.showing) dubShowSub('');
     st.showing = false;
     st.shown = null;
@@ -11256,7 +12789,12 @@
       },
       { passive: true, capture: true }
     );
-    if (YOUTUBE) return ytDubInit();
+    if (dubCfg.voiceOn) localLoad(); // 새 목소리를 받아 두었는지
+    if (YOUTUBE) {
+      // 듣기(earStart)를 쓸 수 있으면 첫 소리 조각부터 모아 두게 한다
+      earReady().then((ok) => earPage(ok ? 'hook' : 'forget'));
+      return ytDubInit();
+    }
     // 한국어 자막을 켜 둔 동안(pageSubs) 영상을 틀면: 앞 영상(넘겨서 멈췄거나 화면 밖)의 자막은 끄고, 새 영상에
     // 자막 트랙이 있으면 그것을 한국어로(한국어 트랙이 있으면 그대로 둔다). 트랙이 없는 영상은 liveTick 이
     // 크롬 실시간 자막으로 덮는다. 사용자(2026-11-01): 페이스북 릴스를 넘길 때마다 꺼져서 다시 켜야 했다.

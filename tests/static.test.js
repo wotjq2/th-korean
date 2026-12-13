@@ -53,9 +53,12 @@ test('@version 이 크롬 버전 꼴이고 @require 는 sha256 으로 묶여 있
 
 test('빌드가 복사하는 확장 파일이 다 있다', () => {
   const build = fs.readFileSync(p('extension/build.js'), 'utf8');
-  const list = (build.match(/for \(const f of \[([^\]]+)\]\) fs\.copyFileSync\(path\.join\(SRC/) || [])[1];
+  const list = (build.match(/for \(const f of \[([^\]]+)\]\) fs\.copyFileSync\(path\.join\(SRC, f/) || [])[1];
   assert.ok(list, 'build.js 의 복사 목록을 못 찾음');
   for (const f of list.match(/'[^']+'/g).map((x) => x.slice(1, -1))) assert.ok(fs.existsSync(p('extension/src', f)), f);
+  const local = (build.match(/for \(const f of \[([^\]]+)\]\) fs\.copyFileSync\(path\.join\(SRC, 'local'/) || [])[1];
+  assert.ok(local, 'build.js 의 local 복사 목록을 못 찾음');
+  for (const f of local.match(/'[^']+'/g).map((x) => x.slice(1, -1))) assert.ok(fs.existsSync(p('extension/src/local', f)), 'local/' + f);
   // content.js 는 복사하지 않고 빌드가 만든다(gm.js + 스크립트) — 1.36.3 부터 따로 된 content_scripts 칸에 있다
   // collect.js(자동 학습 공간의 모으기)는 저장소에 없고 만든이의 PC 용 판에만 들어간다(아래 시험)
   for (const m of build.matchAll(/js: \['([^']+)'\]/g)) if (m[1] !== 'content.js' && m[1] !== 'collect.js') assert.ok(fs.existsSync(p('extension/src', m[1])), m[1]);

@@ -1,0 +1,26 @@
+Third-party software and models used by Multi Translator (local/)
+멀티 번역기가 쓰는 공개 프로그램과 모델
+
+1. Voice engine (local/engine) — ZONOS3-Mini web engine, MIT License, Copyright (c) 2026 Zyphra, Inc.
+   https://github.com/Zyphra/ZONOS3-Mini
+2. Listening engine (local/wl) — wllama, MIT License, Copyright (c) 2024 Xuan Son NGUYEN
+   https://github.com/ngxson/wllama
+   contains llama.cpp, MIT License, Copyright (c) 2023-2026 The ggml authors
+   https://github.com/ggml-org/llama.cpp
+   Change: worker code moved out of the wasm file into worker.js and pthread.js.
+
+MIT License
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Models (downloaded from huggingface.co only when the user presses the download button; not part of this package):
+3. ZONOS3-Mini voice model, Apache License 2.0, Zyphra — https://huggingface.co/Zyphra/ZONOS3-Mini
+4. Qwen3-ASR-0.6B speech recognition model, Apache License 2.0, Alibaba Cloud (Qwen) — GGUF: https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF
+   Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

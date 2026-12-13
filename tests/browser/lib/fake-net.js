@@ -112,7 +112,9 @@ function start({ pages, glossary }) {
     }
     if (pages[host]) {
       hits.push(`${host}${decodeURIComponent(u.pathname + u.search)}`);
-      const page = pages[host](u);
+      const page = pages[host](u, req);
+      // 함수를 돌려주면 답을 스스로 보낸다(이어 받기·끊기 — local-pack)
+      if (typeof page === 'function') return page(res);
       // 페이지가 { type, body } 를 돌려주면 그 꼴로(스크립트·자막 파일 — 유쿠 시험)
       if (page && typeof page === 'object') return send(page.code || 200, page.body, page.type);
       return send(200, page, 'text/html; charset=utf-8');

@@ -4,7 +4,9 @@
 // 막히지만(CORS), 확장은 manifest 의 host_permissions 에 적은 주소에 그대로 닿는다.
 // ---------------------------------------------------------------------------
 
-/* global chrome */
+/* global chrome, importScripts, LZK_PACKS, packInfo, packDelete */
+
+importScripts('packs.js');
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   mtBridgeOpen(false); // 번역 다리가 닫혀 있으면 가끔(10분에 한 번) 다시 열어 본다
@@ -48,6 +50,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     ccSettings({ cmd: 'cc-reset' }, sender).then(reply);
     return true;
   }
+  if (m && m.t === 'local') {
+    localDo(m).then(reply, (e) => reply({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
   if (m && m.t === 'mt-state') {
     reply({ state: mtState }); // 확장 창의 '번역 다리' 줄
     return undefined;
@@ -78,6 +84,110 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   }
   return undefined;
 });
+
+// ---------------------------------------------------------------------------
+// 이 컴퓨터 안에서 말하기(더빙 목소리)·듣기(자막이 없는 영상) — 보이지 않는 창 local/local.html (2026-12-11).
+// 큰 자료(packs.js)는 사용자가 [내려받기] 를 눌렀을 때만 받는다. 스크립트·확장 창이 { t:'local', c, p } 로 묻는다:
+//   info                    → { voice: {total, have, ready, getting, fail, can, bad}, ear: … }
+//   up {p}                  → { ok } 자료가 다 있으면 창을 연다(그다음 포트 'lzk-voice'·'lzk-ear' 로 잇는다)
+//   get · stop · del · again {p} → info 와 같은 답
+// ---------------------------------------------------------------------------
+const LOCAL_PAGE = 'local/local.html';
+const LOCAL_BAD_MS = { slow: 7 * 864e5, dead: 864e5 }; // 이 컴퓨터에서 느리거나 안 되던 것은 이만큼 쉬었다 다시 해 본다
+let localOpening = null;
+let localCan = null;
+
+async function localHas() {
+  return !!chrome.offscreen && chrome.offscreen.hasDocument();
+}
+function localOpen() {
+  localOpening = localOpening || (async () => {
+    if (!(await localHas())) {
+      await chrome.offscreen.createDocument({
+        url: LOCAL_PAGE,
+        reasons: ['WORKERS', 'AUDIO_PLAYBACK'],
+        justification: '영상 소리를 이 컴퓨터 안에서 글로 받아 적고, 번역한 자막을 목소리로 들려준다',
+      });
+    }
+  })().finally(() => {
+    localOpening = null;
+  });
+  return localOpening;
+}
+
+// 이 컴퓨터에서 쓸 만한가: 목소리는 그래픽카드(WebGPU)가, 듣기는 메모리와 CPU 가 있어야 한다.
+async function localAble() {
+  if (localCan) return localCan;
+  let gpu = null;
+  try {
+    gpu = navigator.gpu && (await navigator.gpu.requestAdapter());
+  } catch {
+    gpu = null;
+  }
+  const mem = (navigator.deviceMemory || 8) >= 8;
+  localCan = {
+    voice: !!chrome.offscreen && mem && !!gpu && !(gpu.info && gpu.info.isFallbackAdapter),
+    ear: !!chrome.offscreen && mem && (navigator.hardwareConcurrency || 4) >= 4,
+  };
+  return localCan;
+}
+
+const localAsk = (c, p, base) => chrome.runtime.sendMessage({ t: 'local-do', c, p, base }).catch(() => null);
+
+async function localInfo() {
+  const can = await localAble();
+  const open = await localHas();
+  const { localBad = {} } = await chrome.storage.local.get('localBad');
+  const out = {};
+  for (const p of Object.keys(LZK_PACKS)) {
+    const b = localBad[p];
+    const r = (open && (await localAsk('info', p))) || (await packInfo(p));
+    out[p] = { ...r, can: can[p], bad: b && Date.now() - b.at < (LOCAL_BAD_MS[b.why] || 0) ? b.why : '' };
+  }
+  return out;
+}
+
+// 받는 곳을 원격 설정(config.json 의 local.<이름>)으로 바꿀 수 있다 — 허깅페이스가 막히거나 옮겨 갔을 때. 무엇을 받든 sha256 은
+// 확장 안에 적힌 것과 같아야 한다.
+async function localBase(p) {
+  try {
+    const v = (await chrome.storage.local.get('gm:remoteConfig'))['gm:remoteConfig'];
+    const base = JSON.parse(v.text).local[p];
+    return typeof base === 'string' ? base : '';
+  } catch {
+    return '';
+  }
+}
+
+async function localDo({ c, p, why, note }) {
+  if (c === 'info') return localInfo();
+  if (!LZK_PACKS[p]) return { ok: false, error: 'what' };
+  if (c === 'bad' || c === 'again') {
+    const { localBad = {} } = await chrome.storage.local.get('localBad');
+    if (c === 'bad') localBad[p] = { why, note, at: Date.now() };
+    else delete localBad[p];
+    await chrome.storage.local.set({ localBad });
+    if (c === 'again' && (await localHas())) await chrome.offscreen.closeDocument().catch(() => {});
+    return localInfo();
+  }
+  if (c === 'up') {
+    const i = (await localInfo())[p];
+    if (!i.ready || !i.can || i.bad) return { ok: false, error: i.ready ? i.bad || 'can' : 'none' };
+    await localOpen();
+    return { ok: true };
+  }
+  if (c === 'get') {
+    await localOpen();
+    await localAsk('get', p, await localBase(p));
+  } else if (c === 'stop') {
+    if (await localHas()) await localAsk('stop', p);
+  } else if (c === 'del') {
+    // 쓰고 있는 파일은 못 지운다 — 창부터 닫는다(다른 것을 받던 중이면 그것만 멈춘다: 다시 누르면 이어 받는다)
+    if (await localHas()) await chrome.offscreen.closeDocument().catch(() => {});
+    await packDelete(p);
+  }
+  return localInfo();
+}
 
 // ---------------------------------------------------------------------------
 // 번역 도우미(LINE·화면 번역, 윈도우 프로그램) 켜기·끄기 — 크롬의 네이티브 메시징.

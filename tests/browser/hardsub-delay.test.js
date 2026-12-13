@@ -49,6 +49,9 @@ function frame() {
 setInterval(frame, 33); frame();
 const v = document.getElementById('v'); v.srcObject = c.captureStream(30);
 document.getElementById('go').onclick = () => { t0 = performance.now(); v.play(); };
+// 같은 <video> 에 다른(회색) 영상을 넣는다 — 유튜브 첫 화면 미리보기가 칸 하나를 영상마다 돌려 쓰는 것처럼
+window.swap = () => { const k = document.createElement('canvas'); k.width = 640; k.height = 360; const x = k.getContext('2d');
+  setInterval(() => { x.fillStyle = '#777'; x.fillRect(0, 0, 640, 360); }, 33); v.srcObject = k.captureStream(30); return v.play(); };
 // 우리 자막(.lzk-dubsub)이 바뀐 때
 window.__ours = [];
 const seen = () => { const e = document.querySelector('.lzk-dubsub'); const tx = e && !e.hidden ? e.textContent : ''; const last = __ours[__ours.length - 1];
@@ -61,6 +64,19 @@ window.hueOf = (el) => { const k = document.createElement('canvas'); k.width = 8
 </script></body></html>`;
 
 const page = pageOf(LINES);
+
+// 줄이 모두 지나갈 때까지 기다린다. 시험하는 기계가 몹시 바쁘면(GitHub 시험 컴퓨터 2026-12-11) 이 가짜 페이지가 제 줄(0.4초짜리
+// '走')을 그리지도 못하고 넘어간다 — 그건 번역기 잘못이 아니니 처음부터 다시 튼다(세 번까지).
+async function played(t, lines, url) {
+  const last = Math.max(...lines.map((l) => l[1])) + 700;
+  for (let k = 0; ; k++) {
+    await t.until(`t0 > 0 && performance.now() - t0 > ${last}`, last + 20000, '자막 줄 모두 지나감');
+    if ((await t.ev('__log.length')) >= lines.length * 2) return;
+    assert.ok(k < 3, '시험 페이지가 제 자막 줄을 다 그리지 못했다(느린 기계)');
+    await t.go(url);
+    await t.click('#go');
+  }
+}
 
 describe('화면 자막 영상 2초 늦춰 보여 주기', () => {
   let S;
@@ -93,7 +109,7 @@ describe('화면 자막 영상 2초 늦춰 보여 주기', () => {
   });
 
   test('자막이 원래 줄과 같은 순간(늦춘 화면 기준)에 뜨고 내리며, 0.4초짜리 한 글자 줄도 띄운다', T, async () => {
-    await t.until(`__log.length >= 10 && performance.now() > 0`, 30000, '자막 줄 모두 지나감');
+    await played(t, LINES, 'https://drama.example.com/ep1');
     await sleep(D + 2500); // 늦춘 화면이 마지막 줄까지 보여 줄 때까지
     const log = await t.ev('__log');
     const ours = await t.ev('__ours');
@@ -135,6 +151,19 @@ describe('화면 자막 영상 2초 늦춰 보여 주기', () => {
     assert.ok(Math.abs(c - b) > 3, '다시 틀면 이어서 움직인다');
   });
 
+  // 2026-12-12 사용자: 유튜브 첫 화면에서 다음 영상에 마우스를 올리면 앞 영상이 1~2초 먼저 나온 뒤 제 화면 — 미리보기 칸
+  // 하나(<video> 하나)를 돌려 쓰는데 늦춘 화면이 모아 둔 앞 영상 2초를 그 위에 그렸다.
+  test('같은 영상 칸에 다른 영상이 들어오면 앞 영상 그림을 그리지 않는다', T, async () => {
+    assert.ok(await t.ev(`!!document.querySelector('canvas.lzk-vdelay')`), '늦추는 중');
+    await t.ev(`swap().then(() => 1)`);
+    const seen = [];
+    for (let i = 0; i < 12; i++) {
+      await sleep(150);
+      seen.push(await t.ev(`(() => { const c = document.querySelector('canvas.lzk-vdelay'); return c ? Math.round(hueOf(c)) : 'none'; })()`));
+    }
+    assert.ok(seen.every((x) => x === 'none' || x === -1), `앞 영상 그림이 남음 ${seen}`);
+  });
+
   test('확장 오류 없음', async () => {
     assert.deepEqual(t.errors(), []);
   });
@@ -162,7 +191,7 @@ describe('영상 첫머리의 짧은 줄도 띄운다', () => {
   after(async () => S && S.close());
 
   test("첫 줄 '老板' 의 번역이 늦춘 화면에서 그 줄이 보이는 동안 뜨고, 그 줄이 사라질 때 내린다", T, async () => {
-    await t.until(`__log.length >= 6`, 20000, '자막 줄 모두 지나감');
+    await played(t, FIRST, 'https://drama.example.com/ep2');
     await sleep(D + 1500);
     const log = await t.ev('__log');
     const ours = await t.ev('__ours');
@@ -220,7 +249,7 @@ describe('대사가 쉬지 않고 이어지고 번역이 느려도 줄을 빠뜨
   });
 
   test('8줄 모두(첫 줄 빼고 — 늦추기를 켜는 줄) 원래 줄이 보이는 동안 뜬다', T, async () => {
-    await t.until(`__log.length >= 16`, 30000, '자막 줄 모두 지나감');
+    await played(t, RUSH, 'https://drama.example.com/ep3');
     await sleep(D + 2500);
     const log = await t.ev('__log');
     const ours = await t.ev('__ours');
@@ -289,7 +318,7 @@ for (const mode of ['reject', 'black']) {
     });
 
     test('거둔 뒤에도 박힌 자막 번역을 실시간으로 띄운다', T, async () => {
-      await t.until(`__log.length >= ${LONG.length * 2}`, 30000, '자막 줄 모두 지나감');
+      await played(t, LONG, 'https://drama.example.com/ep3');
       await sleep(1500);
       const ours = await t.ev('__ours');
       const log = await t.ev('__log');

@@ -15,3 +15,5 @@ extension/store/
 extension/vendor/worker.min.js
 extension/vendor/tha.traineddata.gz
 extension/vendor/tesseract-core-*.js
+# 듣기 엔진 wllama(11 MB) — 위와 같이 build.js 가 받아 sha256 을 맞춰 본다
+extension/vendor/wllama-*

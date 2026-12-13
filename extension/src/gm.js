@@ -17,8 +17,8 @@ const gmStore = new Map();
 // tmCache(번역 캐시)는 storage 에 두지 않는다 — 아래 GM_tmLoad(1.35.9). 옮기기 전의 옛 값도 탭마다 읽지 않게 여기에 둔다.
 const GM_LAZY = /^(remoteGlossary|langGlossary:|tmCache$)/;
 
-const gmReady = (async () => {
-  // 이름만 먼저 받아(크롬 130+) 큰 값은 빼고 읽는다. 이름 목록을 못 받으면 예전처럼 전부.
+// 저장값 읽기 — 이름만 먼저 받아(크롬 130+) 큰 값은 빼고 읽는다. 이름 목록을 못 받으면 예전처럼 전부.
+async function gmReadAll() {
   let want = null;
   try {
     const keys = await chrome.storage.local.getKeys();
@@ -27,10 +27,35 @@ const gmReady = (async () => {
     want = null;
   }
   const all = await chrome.storage.local.get(want);
+  const out = new Map();
   for (const [k, v] of Object.entries(all)) {
-    if (k.startsWith(GM_PREFIX)) gmStore.set(k.slice(GM_PREFIX.length), v);
+    if (k.startsWith(GM_PREFIX)) out.set(k.slice(GM_PREFIX.length), v);
   }
-})();
+  return out;
+}
+
+const gmReady = gmReadAll().then((all) => {
+  for (const [k, v] of all) gmStore.set(k, v);
+});
+
+// 뒤로·앞으로 가기로 되살아난 페이지(bfcache)는 얼어 있던 동안 다른 탭·페이지에서 바꾼 값을 받지 못했을 수 있다 — 다시 읽어
+// 맞춘다(2026-12-12: 풀어 둔 '번역' 언어가 뒤로 간 페이지에서 되살아났다). 다시 읽는 사이에 이 탭이 쓴 값은 그대로 둔다.
+let gmTouched = null;
+addEventListener('pageshow', (e) => {
+  if (!e.persisted || !gmAlive()) return;
+  const touched = (gmTouched = new Set());
+  gmReadAll()
+    .then((all) => {
+      for (const k of [...gmStore.keys()]) {
+        if (!touched.has(k) && !GM_LAZY.test(k) && !all.has(k)) gmStore.delete(k);
+      }
+      for (const [k, v] of all) if (!touched.has(k)) gmStore.set(k, v);
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (gmTouched === touched) gmTouched = null;
+    });
+});
 
 // 큰 값 읽기(약속). 한 번 읽으면 이 탭에 둔다 — 다른 탭에서 바뀌면 아래 onChanged 가 따라간다.
 function GM_lazyGet(key, def) {
@@ -106,6 +131,7 @@ function gmDeadNotice() {
 
 function GM_setValue(key, value) {
   gmStore.set(key, value);
+  if (gmTouched) gmTouched.add(key);
   if (!gmAlive()) return; // 끊긴 탭 — 이 탭 안에서만 기억한다
   try {
     chrome.storage.local.set({ [GM_PREFIX + key]: value }).catch((e) => {
@@ -263,6 +289,45 @@ function GM_helperStatus() {
   } catch {
     gmAlive();
     return Promise.resolve(null);
+  }
+}
+
+// 이 컴퓨터 안에서 말하기·듣기(background.js 의 localDo) — c: info · get · stop · del · again, p: 'voice' · 'ear'. 몽키에는 없다.
+async function GM_local(c, p) {
+  if (!gmAlive()) return null;
+  try {
+    return await chrome.runtime.sendMessage({ t: 'local', c, p });
+  } catch {
+    gmAlive();
+    return null;
+  }
+}
+
+// 보이지 않는 창의 더빙 목소리('voice')·듣기('ear') 에 잇기 — { post(말), close() } 또는 null(자료를 받지 않았거나 못 쓰는 컴퓨터).
+async function GM_localPort(p, onMessage, onClose) {
+  if (!gmAlive()) return null;
+  try {
+    const r = await chrome.runtime.sendMessage({ t: 'local', c: 'up', p });
+    if (!r || !r.ok) return null;
+    const port = chrome.runtime.connect({ name: 'lzk-' + p });
+    port.onMessage.addListener(onMessage);
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      onClose();
+    });
+    return {
+      post(m) {
+        try {
+          port.postMessage(m);
+        } catch {
+          /* 닫혔다 */
+        }
+      },
+      close: () => port.disconnect(),
+    };
+  } catch {
+    gmAlive();
+    return null;
   }
 }
 

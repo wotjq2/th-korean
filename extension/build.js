@@ -89,6 +89,14 @@ function checkNoRemoteCode(dir) {
     }
   }
 }
+// 모델 자료(수백 MB)가 실수로 묶음에 들어가면 멈춘다 — 자료는 사용자가 [내려받기] 를 눌렀을 때만 받는다.
+function checkSmall(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) checkSmall(p);
+    else if (fs.statSync(p).size > 20e6 || /\.(gguf|bin|npy)$/.test(e.name)) throw new Error(`${path.relative(OUT, p)}: 큰 자료가 묶음에 들어갔습니다`);
+  }
+}
 // 사진 글자 엔진은 고장이 아닌 안내 줄도 console.warn 으로 낸다. 크롬은 이것을 확장 카드의 '오류' 목록에 줄줄이
 // 모아 보여 줬다(2026-11-05, 1.29.2 에서 인식기 하나를 켜고 한 장 읽으면 5줄):
 //   'Warning: Parameter not found: chop_enable' 등 4줄 — 태국어 자료(tha.traineddata)에 든 옛 인식 방식용 설정을
@@ -148,10 +156,70 @@ function header(src) {
   return { version: all('version')[0], connect: all('connect'), require: all('require') };
 }
 
-async function vendorFile(url) {
+// ---------------------------------------------------------------------------
+// 이 컴퓨터 안에서 말하기·듣기(2026-12-11) → OUT/local, OUT/packs.js. 엔진(실행 코드)은 모두 확장 안에 넣고, 큰 모델 자료만
+// 사용자가 [내려받기] 를 누르면 받는다(src/packs.js 에 적힌 주소·sha256).
+//   더빙 목소리 = ZONOS3-Mini 의 웹 엔진(vendor/voice, Zyphra, MIT)  ·  듣기 = wllama(llama.cpp 의 크롬판, MIT)
+// ---------------------------------------------------------------------------
+const WLLAMA = [
+  ['wllama-4.0.0.js', 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js', '062c3fbaa266dea3ee991c699c176c21cf22e7199b0cac6481182b8708fc703b'],
+  ['wllama-4.0.0.wasm', 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm', 'b012436a101ede8c877f2d26644c3181429d4fb8da4fd90c356110d86bfd74a6'],
+];
+async function addLocal() {
+  const to = path.join(OUT, 'local');
+  fs.copyFileSync(path.join(SRC, 'packs.js'), path.join(OUT, 'packs.js'));
+  for (const d of ['engine', 'wl', 'models/voices']) fs.mkdirSync(path.join(to, d), { recursive: true });
+  for (const f of ['local.html', 'get.js', 'get-worker.js', 'ear.js', 'voice.js', 'licenses.txt']) fs.copyFileSync(path.join(SRC, 'local', f), path.join(to, f));
+
+  // --- 더빙 목소리 엔진. 모델 자료(local/models/…)를 달라는 요청은 받아 둔 확장 저장소(OPFS)에서 꺼내 준다. 거기에도 확장 안에도
+  // 없는 파일은 404 로 — 확장 안에 없는 파일을 찾으면 크롬은 404 대신 실패(Failed to fetch)를 내는데, 엔진은 404 여야 '그 기능
+  // 없음' 으로 넘어간다. 말하는 이를 흉내 내는 부분(spk)은 받지 않으므로 늘 없다: 모델에 든 목소리(voices.json)만 쓴다.
+  const packed =
+    "{const f=self.fetch.bind(self),M=self.location.origin+'/local/models/';self.fetch=async(u,o)=>{const s=String(u&&u.url||u);if(s.startsWith(M)){try{let d=await navigator.storage.getDirectory();" +
+    "const p=['packs','voice',...decodeURIComponent(s.slice(M.length)).split('/')];for(const x of p.slice(0,-1))d=await d.getDirectoryHandle(x);const b=await(await d.getFileHandle(p[p.length-1])).getFile();" +
+    "return new Response(b,{headers:{'Content-Length':String(b.size)}})}catch(e){}}return f(u,o).catch((e)=>{if(s.startsWith(self.location.origin))return new Response('',{status:404});throw e})}}\n";
+  for (const f of ['engine.js', 'worker.js', 'codec-worker.js']) {
+    const code = fs.readFileSync(path.join(VENDOR, 'voice', f), 'utf8').replace('requestAdapter({powerPreference:`high-performance`})', 'requestAdapter()');
+    fs.writeFileSync(path.join(to, 'engine', f), packed + code);
+  }
+  fs.copyFileSync(path.join(VENDOR, 'voice', 'voices.json'), path.join(to, 'models/voices/voices.json'));
+
+  // --- 듣기 엔진. 원래는 실행 코드를 글로 들고 있다가 blob 작업자로 돌리는데, 확장(MV3)에서는 안 된다 — 빌드할 때 파일로 꺼낸다:
+  //   worker.js = 작업자, pthread.js = 그 아래 여러 갈래. 설정(RUN_OPTIONS)은 작업자 이름으로 넘긴다.
+  const [js, wasm] = await Promise.all(WLLAMA.map(([name, url, sha]) => vendorFile(`${url}#sha256=${sha}`, name)));
+  let lib = fs.readFileSync(js, 'utf8');
+  // var 이름 = "…" 또는 `…` 꼴의 글 상수를 꺼내고 그 자리를 비운다
+  const pick = (name) => {
+    const m = new RegExp(`^var ${name} = ("(?:[^"\\\\]|\\\\.)*"|\`(?:[^\`\\\\]|\\\\.)*\`);`, 'm').exec(lib);
+    if (!m) throw new Error(`wllama 에서 ${name} 을 찾지 못했습니다`);
+    lib = lib.replace(m[0], () => `var ${name} = "";`);
+    return new Function(`return ${m[1]}`)();
+  };
+  const [jspi, poll, rpc, main] = ['JSPI_STUB', 'WEBGPU_POLL_PATCH_CODE', 'RPC_TRANSPORT_WORKER_CODE', 'LLAMA_CPP_WORKER_CODE'].map(pick);
+  const section = WebAssembly.Module.customSections(new WebAssembly.Module(fs.readFileSync(wasm)), 'wllama_js')[0];
+  if (!section) throw new Error('wllama.wasm 에 실행 코드가 없습니다');
+  const code = jspi + new TextDecoder().decode(section);
+  const swap = (from, put) => {
+    if (lib.split(from).length !== 2) throw new Error(`wllama 에서 바꿀 곳을 찾지 못했습니다: ${from.slice(0, 60)}`);
+    lib = lib.replace(from, () => put);
+  };
+  swap('this.worker = createWorker(completeCode);', 'this.worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module", name: JSON.stringify(Object.assign(runOptions, { noWebGPU: !!this.resources.noWebGPU })) });');
+  swap('new Blob([RPC_TRANSPORT_WORKER_CODE, ";\\n", moduleCode], {\n            type: "text/javascript"\n          }),', 'new URL("./pthread.js", import.meta.url).href,');
+  // 옛 크롬용 엔진을 CDN 에서 받는 길을 없앤다(ear.js 도 setCompat(null) 로 끈다)
+  swap(`wasm: "${CDN}/@wllama/wllama-compat@4.0.0/wasm/wllama.wasm"`, 'wasm: ""');
+  const noGpu = 'if(RUN_OPTIONS.noWebGPU)try{Object.defineProperty(WorkerNavigator.prototype,"gpu",{get:()=>({requestAdapter:async()=>null})});}catch(e){}';
+  // 설명 줄(주석)에 적힌 주소는 지운다 — 바깥 코드 주소로 잘못 보인다
+  const plain = (t) => t.replace(/^([ \t]*(?:\*|\/\/)).*https?:\/\/.*$/gm, '$1');
+  fs.writeFileSync(path.join(to, 'wl/index.js'), plain(lib));
+  fs.writeFileSync(path.join(to, 'wl/worker.js'), plain(['const RUN_OPTIONS = JSON.parse(self.name);', noGpu, poll, `function wModuleInit() { ${code.replace('var Module', 'var ___Module')}; return Module; }`, rpc, main].join(';\n\n')));
+  fs.writeFileSync(path.join(to, 'wl/pthread.js'), plain(rpc + ';\n' + code));
+  fs.copyFileSync(wasm, path.join(to, 'wl/wllama.wasm'));
+}
+
+async function vendorFile(url, name = '') {
   const [bare, hash] = url.split('#');
   const want = hash && hash.startsWith('sha256=') ? hash.slice(7) : null;
-  const file = path.join(VENDOR, path.basename(new URL(bare).pathname));
+  const file = path.join(VENDOR, name || path.basename(new URL(bare).pathname));
   const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
   const valid = () => {
     try {
@@ -263,6 +331,7 @@ async function main() {
   const collector = path.join(ROOT, '.dev-tools', 'learn', 'collect.js');
   const collect = !STORE && !TEST_OUT && fs.existsSync(collector);
   if (collect) fs.copyFileSync(collector, path.join(OUT, 'collect.js'));
+  await addLocal();
   const locales = readLocales();
   fs.rmSync(path.join(OUT, '_locales'), { recursive: true, force: true });
   for (const [loc, v] of Object.entries(locales)) {
@@ -294,8 +363,11 @@ async function main() {
     action: { default_title: '__MSG_appName__', default_popup: 'popup.html', default_icon: icons },
     background: { service_worker: 'background.js' },
     // nativeMessaging: 번역 도우미(LINE·화면 번역) 켜기·끄기·상태, downloads: 도우미가 없을 때 설치 파일 받기
-    permissions: ['storage', 'unlimitedStorage', 'nativeMessaging', 'downloads'],
+    // offscreen: 영상 소리를 듣고(자막) 번역한 자막을 말하는(더빙) 보이지 않는 창
+    permissions: ['storage', 'unlimitedStorage', 'nativeMessaging', 'downloads', 'offscreen'],
     host_permissions: hosts,
+    // wasm-unsafe-eval: 확장 안에 든 wasm(듣기 엔진)을 보이지 않는 창에서 돌린다
+    content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
     content_scripts: [
       ...(vendored.length
         ? [
@@ -345,6 +417,7 @@ async function main() {
   fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   checkNoRemoteCode(OUT);
   if ((STORE || TEST_OUT) && (fs.existsSync(path.join(OUT, 'collect.js')) || JSON.stringify(manifest).includes('collect.js'))) throw new Error('웹스토어판·시험판에 모으기(collect.js)가 들어갔습니다');
+  checkSmall(OUT);
 
   console.log(`${NAME} ${h.version} → ${OUT}${STORE ? ' (웹스토어판: 개발용 key 없음)' : ''}`);
   console.log(`  content.js ${(Buffer.byteLength(content) / 1024).toFixed(0)} KB, 접속 주소 ${hosts.length}개, 함께 넣은 파일: ${vendored.join(', ') || '없음'}`);

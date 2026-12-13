@@ -265,6 +265,81 @@ chrome.storage.local.get(GM_PREFIX + 'confirmSearch').then((v) => {
 });
 $('#confirm').addEventListener('change', (e) => chrome.storage.local.set({ [GM_PREFIX + 'confirmSearch']: e.target.checked }));
 
+// ---- 영상 더빙·듣기: 큰 자료 받기·지우기 (2026-12-11, background.js 의 localDo) ----
+// 이 창을 닫아도 받기는 이어진다(보이지 않는 창이 받는다). 쓸 수 없는 컴퓨터(그래픽카드·메모리)에는 보이지 않는다.
+const LOCAL_SAY = {
+  voice: ['더 자연스러운 더빙 목소리', '남자·여자 목소리와 감정을 살려 말합니다. 그래픽카드가 있는 컴퓨터에서 됩니다.'],
+  ear: ['자막이 없는 유튜브 영상도 옮기기', '영상 소리를 듣고 자막을 만듭니다. 더빙도 됩니다.'],
+};
+const LOCAL_FAIL = { net: '받지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요.', disk: '디스크에 빈자리가 모자랍니다.', bad: '파일이 잘못 왔습니다. 다시 눌러 주세요.' };
+let localTimer = 0;
+
+function localShow(info) {
+  clearTimeout(localTimer);
+  if (!info || !info.voice) return;
+  let any = false;
+  for (const [p, [name, hint]] of Object.entries(LOCAL_SAY)) {
+    const i = info[p];
+    let el = document.querySelector(`#litems [data-p="${p}"]`);
+    if (!i || (!i.can && !i.have)) {
+      if (el) el.remove();
+      continue;
+    }
+    any = true;
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'item';
+      el.dataset.p = p;
+      $('#litems').appendChild(el);
+    }
+    const st = i.getting ? 'get' : i.ready ? (i.bad ? 'bad' : 'ok') : i.fail ? 'fail' : i.have ? 'part' : 'new';
+    const pct = Math.floor((i.have / i.total) * 100);
+    if (el.dataset.st === st + (i.fail || '') && st === 'get') {
+      el.querySelector('progress').value = pct;
+      el.querySelector('.pct').textContent = pct + '%';
+      continue;
+    }
+    el.dataset.st = st + (i.fail || '');
+    el.textContent = '';
+    const add = (tag, text, cls, to = el) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text) e.textContent = text;
+      to.appendChild(e);
+      return e;
+    };
+    const row = () => add('div', '', 'row');
+    const btn = (to, text, c, cls) => add('button', text, cls, to).addEventListener('click', () => localCall(c, p));
+    add('b', name);
+    add('div', st === 'fail' ? LOCAL_FAIL[i.fail] || LOCAL_FAIL.net : st === 'bad' ? '이 컴퓨터에서는 느려서 쉬고 있습니다. 예전 방식으로 나옵니다.' : hint, 'hint');
+    if (st === 'get') {
+      const bar = add('progress');
+      bar.max = 100;
+      bar.value = pct;
+      const r = row();
+      const say = add('span', '', 'on', r);
+      add('span', '받는 중', '', say);
+      say.append(' ');
+      const n = add('span', pct + '%', 'pct', say);
+      n.dataset.noi18n = '';
+      btn(r, '멈추기', 'stop');
+    } else {
+      const r = row();
+      if (st === 'ok') add('span', '준비 끝', 'on', r);
+      else if (st === 'bad') btn(r, '다시 해 보기', 'again', 'main');
+      else if (i.can) btn(r, i.have ? `이어받기 (${pct}%)` : `내려받기 (${(i.total / 1e9).toFixed(1)} GB)`, 'get', 'main');
+      if (i.have) btn(r, '지우기', 'del');
+    }
+  }
+  $('#local').hidden = !any;
+  if (info.voice.getting || info.ear.getting) localTimer = setTimeout(() => localCall('info'), 1000);
+}
+
+async function localCall(c, p) {
+  localShow(await chrome.runtime.sendMessage({ t: 'local', c, p }).catch(() => null));
+}
+localCall('info');
+
 // 번역 도우미 — background.js 가 네이티브 메시징으로 도우미 exe 에 묻고 시킨다.
 // 크롬에 아직 이어지지 않은 PC(새 판 도우미가 한 번도 켜지지 않았거나 도우미가 없다)에서는 [켜기]가
 // 예전부터 있던 th-korean-helper:// 주소로 켠다. 옛 판도 이 주소는 알고, 켜지면 1분 뒤 새 판으로 바뀌며

@@ -183,6 +183,8 @@ function load(opt = {}) {
       },
     };
   }
+  // 확장에만 있는 함수(예: GM_local — extension/src/gm.js) 흉내
+  Object.assign(sb, opt.gm || {});
   sb.window = sb;
   sb.self = sb;
   sb.top = sb;

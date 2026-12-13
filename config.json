@@ -297,7 +297,9 @@
     "player": "#movie_player",
     "ccButton": ".ytp-subtitles-button",
     "rightControls": ".ytp-right-controls",
-    "adShowing": "ad-showing"
+    "adShowing": "ad-showing",
+    "inlinePreview": "#inline-preview-player",
+    "skipMine": ["Z-gci2Wo-Qs:ko"]
   },
 
   "ocr": { "lang": "tha" },

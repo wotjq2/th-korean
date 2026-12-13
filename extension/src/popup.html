@@ -25,6 +25,14 @@
   #search { border-top: 1px solid var(--line); padding: 10px 14px 10px; }
   #search label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   #search .hint { margin-top: 4px; color: var(--sub); font-size: 12px; }
+  #local { border-top: 1px solid var(--line); padding: 10px 14px 12px; }
+  #local .hint { color: var(--sub); font-size: 12px; }
+  #local .item { margin-top: 10px; }
+  #local .item .row { margin-top: 5px; }
+  #local .item .row button { flex: none; padding: 5px 10px; }
+  #local .item .row button.main { flex: 1; }
+  #local .item .on { color: #16a34a; font-size: 12px; align-self: center; flex: 1; }
+  #local .item progress { width: 100%; height: 6px; margin-top: 5px; accent-color: var(--accent); }
   #helper { border-top: 1px solid var(--line); padding: 10px 14px 12px; }
   .hrow { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
   .hrow small { color: var(--sub); }
@@ -68,6 +76,11 @@
 <section id="search">
   <label><input type="checkbox" id="confirm"> 검색할 때 바뀐 검색어 확인 (Enter 두 번)</label>
   <div class="hint">끄면 Enter 한 번에 바로 검색합니다. 라자다·쇼피·다른 사이트 입력칸 모두.</div>
+</section>
+<section id="local" hidden>
+  <div><b>영상 더빙·듣기</b></div>
+  <div class="hint">무료입니다. 한 번 내려받으면 이 컴퓨터 안에서만 돌고, 영상 소리를 밖으로 보내지 않습니다.</div>
+  <div id="litems"></div>
 </section>
 <section id="helper">
   <div class="hrow"><span>번역 도우미 <small>LINE·화면 번역</small></span><span id="hstate">확인 중…</span></div>

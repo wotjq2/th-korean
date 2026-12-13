@@ -1,6 +1,6 @@
 # Privacy Policy — Multi Translator (멀티 번역기, formerly 통합 번역; Chrome extension)
 
-Last updated: 2026-11-24 · 한국어: https://raw.githubusercontent.com/wotjq2/th-korean/main/PRIVACY.md
+Last updated: 2026-12-11 · 한국어: https://raw.githubusercontent.com/wotjq2/th-korean/main/PRIVACY.md
 
 Multi Translator is a Chrome extension that shows foreign shopping sites, Messenger chats and video subtitles in your language (chosen in the extension window; on first install it follows your Chrome language) and converts what you type in input boxes into foreign languages. **The developer runs no server and does not collect, store or sell any user information.** There is no advertising or analytics code.
 
@@ -24,7 +24,12 @@ Each service handles data under its own company's policy.
 - **YouTube and TikTok subtitles**: the subtitle file of the video you are watching is downloaded from that site (YouTube, TikTok) and translated into your language. For TikTok, only the subtitle address is read from video information the page has already received.
 - **Picture text-reading data**: the text-recognition engine and the Thai character data are inside the extension and are not downloaded. When reading pictures on shops in other countries (Vietnam, Indonesia, Taiwan, Brazil …), the character data for that language (official Tesseract language models — data, not code) is downloaded once from GitHub (raw.githubusercontent.com, tesseract-ocr/tessdata_fast) and kept in that site's browser storage. A Thai word list used to correct recognized text (data, not code) is downloaded once from jsdelivr (CDN).
 
+- **Video dubbing and listening data (optional, since 1.39.0)**: only when you press **[Download]** in the extension window or the video window, the speaking model (ZONOS3-Mini, 0.9 GB) and the listening model (Qwen3-ASR 0.6B, 1.0 GB) are downloaded once from Hugging Face (huggingface.co) and kept in this browser's extension storage. They are data, not code, and only ordinary internet request information is sent. Press **[Delete]** in the extension window to remove them.
+
 ## 3. Things kept only on your PC
+
+- **Video sound (listening, optional)**: if you downloaded the listening data and watch a YouTube video that has no subtitles, the extension turns the sound of that video into text **on this PC** to make subtitles. **The sound is never sent out and is not stored.** Only the resulting text goes to Google Translate (section 1), like any other subtitle. The microphone is not used.
+- **Dubbing voice (optional)**: the voice that reads the translated subtitles is also made **on this PC**; it is not stored or sent anywhere.
 
 - Settings, a copy of the glossaries, already-translated results (to show them again quickly), and any API keys or GitHub token you enter are stored **only in this browser's extension storage** and are not sent anywhere else (a token is sent only to its own service when signing in to it).
 - The extension talks with the **Translation Helper** (a separate Windows program you may install) only inside this PC (Chrome native messaging, 127.0.0.1). The helper takes the text of Chrome's "Live Caption", translates it into your language and passes it to the extension; this text also goes only to Google Translate (section 1) when translated. The extension tells the helper which "my language" you chose.

@@ -261,14 +261,21 @@ async function vendorFile(url, name = '') {
 // 예전 zip·store/dist 는 건드리지 않는다. 시험을 건너뛰는 옵션은 일부러 두지 않았다 — 고친 뒤 다시 만든다.
 function runTestsOrStop() {
   if (!fs.existsSync(path.join(ROOT, 'tests'))) throw new Error('tests 폴더가 없습니다 — 시험 없이 웹스토어판을 만들지 않습니다');
-  // 1단계(브라우저 없이) + 2단계(시험용 크롬 + 가짜 쇼핑몰, 30초쯤)
-  console.log('고정 테스트를 돌립니다 (node --test "tests/*.test.js" "tests/browser/*.test.js") …');
-  const r = require('child_process').spawnSync(process.execPath, ['--test', '--test-reporter=dot', 'tests/*.test.js', 'tests/browser/*.test.js'], {
-    cwd: ROOT,
-    stdio: 'inherit',
-  });
-  if (r.error) throw new Error(`시험을 돌리지 못했습니다: ${r.error.message}`);
-  if (r.status !== 0) throw new Error('고정 테스트가 실패해서 웹스토어 zip 을 만들지 않았습니다. 위의 실패한 시험을 고친 뒤 다시 만드세요.');
+  // 1단계(브라우저 없이) 다음 2단계(시험용 크롬 + 가짜 쇼핑몰). 둘을 한꺼번에(파일 11개씩 동시에) 돌리면 시험 크롬들이 서로 밀려
+  // 시각을 재는 시험(2초 늦춤의 0.4초 줄, 구글이 막혔을 때의 안내)이 떨어졌다(2026-12-13, 따로 돌리면 늘 통과) — 2단계는 4개씩.
+  const steps = [
+    ['1단계', ['tests/*.test.js']],
+    ['2단계', ['--test-concurrency=4', 'tests/browser/*.test.js']],
+  ];
+  for (const [name, args] of steps) {
+    console.log(`고정 테스트 ${name}를 돌립니다 (node --test ${args.join(' ')}) …`);
+    const r = require('child_process').spawnSync(process.execPath, ['--test', '--test-reporter=dot', ...args], {
+      cwd: ROOT,
+      stdio: 'inherit',
+    });
+    if (r.error) throw new Error(`시험을 돌리지 못했습니다: ${r.error.message}`);
+    if (r.status !== 0) throw new Error(`고정 테스트 ${name}가 실패해서 웹스토어 zip 을 만들지 않았습니다. 위의 실패한 시험을 고친 뒤 다시 만드세요.`);
+  }
   console.log('고정 테스트 통과.');
 }
 

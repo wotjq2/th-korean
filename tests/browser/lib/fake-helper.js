@@ -21,7 +21,13 @@
     if (/\/ocr$/.test(u)) {
       let text = '';
       try {
-        const px = JSON.parse(o.data).px || '';
+        const j = JSON.parse(o.data);
+        // 미리 깨우기(hsWarm) — 자막이 아니다. 언어와, 그때까지 자막을 읽은 횟수를 적어 둔다
+        if (j.warm) {
+          document.documentElement.setAttribute('data-test-warm', `${j.langs.join(',')}|${document.documentElement.getAttribute('data-test-ocr') || 0}`);
+          return reply({ ocr: 1, ok: false, text: '', conf: 0 });
+        }
+        const px = j.px || '';
         text = crops.has(key(px)) ? crops.get(key(px)) : document.documentElement.getAttribute('data-test-sub') || '';
       } catch {
         text = '';

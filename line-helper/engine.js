@@ -361,12 +361,90 @@ function ocr(file, opts) {
       ocrWaiting.clear();
       ocrThread = null;
     });
+    if (chromeOn) ocrThread.postMessage({ chrome: true });
   }
   const id = ++ocrNext;
   return new Promise((resolve, reject) => {
     ocrWaiting.set(id, { resolve, reject });
     ocrThread.postMessage({ id, file, ...opts });
   });
+}
+
+// ---------------------------------------------------------------------------
+// 영상 자막용 글자 읽기를 크롬에 맞춰 켜고 끄기(2026-12-15 사용자: '크롬이 종료되면 껐다가 크롬이 실행되면 다시 켜지는 거면
+// 시간으로 할 필요 없잖아'). 크롬이 켜져 있는 동안 '멀티 번역기' 확장이 열어 두는 통로(TH_MT_PIPE, 위 installBridge 설명)에 붙어
+// 있으면 크롬이 켜진 것과 꺼진 것을 안다 — 묻고 답하지는 않는다.
+//  · 켜지면: 요즘(14일) 박힌 자막을 읽은 언어의 인식기를 바로 띄운다 — 첫 자막이 나올 때는 이미 준비돼 있다. 박힌 자막을 본 적
+//    없는 사람에게는 아무것도 띄우지 않고, 메모리가 12GB 안 되는 PC 는 영상을 틀 때(확장의 hsWarm) 띄운다.
+//  · 켜져 있는 동안: 닫지 않는다(2시간 영화를 보다 쉬어도).
+//  · 꺼지고 1분 지나면: 닫는다. 1분은 크롬을 껐다 바로 켤 때(업데이트·설정)와 확장이 통로를 다시 여는 15초를 위한 것.
+// LINE·화면 번역용 인식기는 크롬과 상관없이 쓰므로 지금처럼 5분 안 쓰면 닫는다(ocr-worker.js).
+// ---------------------------------------------------------------------------
+const CHROME_POLL_MS = Number(process.env.TH_CHROME_POLL_MS) || 3000;
+const CHROME_GRACE_MS = Number(process.env.TH_CHROME_GRACE_MS) || 60 * 1000;
+const HS_RECENT_MS = 14 * 24 * 60 * 60 * 1000;
+let chromeOn = false;
+function chromeWatch(pipeName) {
+  const net = require('net');
+  let sock = null;
+  let goneAt = 0;
+  const look = () => {
+    if (chromeOn && !sock && goneAt && Date.now() - goneAt >= CHROME_GRACE_MS) {
+      chromeOn = false;
+      console.error('크롬이 꺼졌습니다 — 영상 자막용 글자 읽기를 닫습니다');
+      if (ocrThread) ocrThread.postMessage({ chrome: false });
+    }
+    if (sock) return;
+    const s = net.connect('\\\\.\\pipe\\' + pipeName);
+    sock = s;
+    s.unref();
+    s.on('connect', () => {
+      goneAt = 0;
+      if (chromeOn) return;
+      chromeOn = true;
+      if (ocrThread) ocrThread.postMessage({ chrome: true });
+      hsWarmUp().catch((e) => console.error('자막 글자 읽기 준비 실패:', e.message));
+    });
+    s.on('data', () => {});
+    s.on('error', () => {});
+    s.on('close', () => {
+      sock = null;
+      goneAt = goneAt || Date.now();
+    });
+  };
+  look();
+  realSetInterval(look, CHROME_POLL_MS).unref();
+}
+
+// 자막 언어로 정해져(확장이 그 언어 하나만 물었다) 잘 읽힌 언어를 적어 둔다 — 다음에 크롬이 켜질 때 미리 띄울 언어.
+function hsRemember(lang) {
+  const seen = store.hsSeen && typeof store.hsSeen === 'object' ? store.hsSeen : {};
+  if (Date.now() - (seen[lang] || 0) < 60 * 60 * 1000) return; // 저장은 한 시간에 한 번이면 된다
+  store.hsSeen = { ...seen, [lang]: Date.now() };
+  saveStore();
+}
+function hsRecent(seen, now = Date.now()) {
+  return Object.keys(seen && typeof seen === 'object' ? seen : {})
+    .filter((l) => HS_LANGS[l] && now - seen[l] < HS_RECENT_MS)
+    .sort((a, b) => seen[b] - seen[a])
+    .slice(0, 3);
+}
+// 글자 없는 줄무늬 그림을 한 번 읽혀 인식기를 띄운다. 새 영상의 첫 줄은 여러 언어로 읽어 보므로 영어도 같이.
+async function hsWarmUp() {
+  const langs = hsRecent(store.hsSeen);
+  if (!langs.length || (Number(process.env.TH_TOTAL_MEM) || require('os').totalmem()) < 12e9) return;
+  if (!langs.includes('en')) langs.push('en');
+  const w = 300, h = 60;
+  const px = Buffer.alloc(w * h * 4, 20);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (y >= 18 && y < 42 && x >= 30 && x < 270 && (x >> 2) & 1) px[i] = px[i + 1] = px[i + 2] = 245;
+      px[i + 3] = 255;
+    }
+  const t = Date.now();
+  await hardsub(JSON.stringify({ w, h, vh: 720, rows: [16, 44], core: [16, 44], n: 1, langs, px: px.toString('base64') }));
+  console.error(`크롬이 켜졌습니다 — 영상 자막용 글자 읽기 준비(${langs.join('·')}) ${Date.now() - t}ms`);
 }
 
 const THAI_CH = '฀-๿';
@@ -1644,7 +1722,7 @@ async function hsReadLine(v, model, kind, lang, one = false) {
     const order = model === 'chi_sim' ? ['chi_sim', 'chi_tra'] : ['chi_tra', 'chi_sim'];
     let best = null;
     for (const m of order) {
-      const r = await ocr(v.file, { langs: [m], psm: '13' });
+      const r = await ocr(v.file, { langs: [m], psm: '13', keep: true });
       const code = lang === 'yue' ? 'yue' : m === 'chi_sim' ? 'zh-CN' : 'zh-TW';
       const got = { text: hsJoin(r.words, r.text), conf: Math.round(r.conf), lang: code };
       if (!best || got.conf > best.conf + 6) best = got;
@@ -1655,7 +1733,7 @@ async function hsReadLine(v, model, kind, lang, one = false) {
   const raw = kind === 'khmr' || kind === 'laoo' || kind === 'mymr';
   // 빈칸: 태국·라오·크메르·미얀마 글자는 띠 높이의 0.33 넘는 틈, 일본어(띠 = 글자 높이)는 0.5
   const read = (r) => hsTidy([HS_NOSPACE.has(kind) ? hsGapJoin(r.words, v.gaps, v.em, kind === 'ja' ? 0.5 : 0.33) : hsTidy((r.lines || []).map((l) => l.text))]);
-  const r = await ocr(v.file, { langs: [model], psm: raw ? '13' : '7' });
+  const r = await ocr(v.file, { langs: [model], psm: raw ? '13' : '7', keep: true });
   let text = read(r);
   let conf = Math.round(r.conf);
   if (!raw) return { text, conf, lang, ok: hsOk(text, conf, kind, one) };
@@ -1665,7 +1743,7 @@ async function hsReadLine(v, model, kind, lang, one = false) {
   // 시험(잘라 낸 자막 27줄 × 흰·노랑·호박 + 다른 29개 언어 자막 85줄 × 흰·노랑을 세 모델로): 맞는 줄 받음 20 → 27/27,
   // 세 언어 글자 오류 41.3% → 13.8%(라오 60.5 → 10.0, 미얀마 32.4 → 13.0, 크메르 30.3 → 18.7), 다른 언어 줄을 잘못 받음
   // 라오 11 → 5, 미얀마 5 → 0, 크메르 11 → 3(각 170줄 중).
-  const r7 = await ocr(v.file, { langs: [model], psm: '7' });
+  const r7 = await ocr(v.file, { langs: [model], psm: '7', keep: true });
   const t7 = read(r7);
   const c7 = Math.round(r7.conf);
   const agree = hsAgree(text, t7);
@@ -1879,6 +1957,7 @@ async function hardsub(text) {
   // 뒤범벅이 오히려 받아들여질 수 있다.
   const far = (l) => HS_LANGS[l] && !['lat', 'han', 'ja', 'ko', 'cyr'].includes(HS_LANGS[l][1]);
   if (latin && best !== latin && best.ok && far(best.lang) && latin.conf >= best.conf - 12) best = latin;
+  if (langs.length === 1 && best.ok && best.conf >= 60) hsRemember(langs[0]);
   const { i: _i, ...ans } = best;
   return { out: JSON.stringify({ ocr: 1, ...ans }), via: String(best.conf) };
 }
@@ -1940,6 +2019,8 @@ function finish() {
   }
   process.exit(0);
 }
+
+if (process.env.TH_MT_PIPE) chromeWatch(process.env.TH_MT_PIPE);
 
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.39.0
+// @version      1.39.1
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -8281,16 +8281,19 @@
         onload: (r) => resolve(r.status === 200 ? r.responseText : ''), onerror: () => resolve(''), ontimeout: () => resolve(''),
       });
     });
-  // 켜져 있나 — 켜져 있으면 20초, 꺼져 있으면 1분에 한 번만 묻는다
+  // 켜져 있나 — 켜져 있으면 20초, 꺼져 있으면(크롬과 함께 켜지는 중일 수 있다 — 4~8초) 10초에 한 번 묻는다. 자막 줄은 이 대답을
+  // 기다리지 않는다: 아는 대로(모르면 0.3초까지만 기다려) 바로 옮기고, 새 대답은 다음 줄부터 쓴다 — 준비되기 전의 줄은 구글이 옮긴다.
   function pcMtReady() {
-    if (Date.now() - pcMtAt < (pcMtUp ? 20000 : 60000)) return Promise.resolve(pcMtUp);
-    pcMtWait = pcMtWait || pcMtSend('/health', null, 1500).then((t) => {
-      pcMtUp = /"ok"/.test(t);
-      pcMtAt = Date.now();
-      pcMtWait = null;
-      return pcMtUp;
-    });
-    return pcMtWait;
+    if (!pcMtWait && Date.now() - pcMtAt >= (pcMtUp ? 20000 : 10000)) {
+      pcMtWait = pcMtSend('/health', null, 1500).then((t) => {
+        pcMtUp = /"ok"/.test(t);
+        pcMtAt = Date.now();
+        pcMtWait = null;
+        return pcMtUp;
+      });
+    }
+    if (pcMtAt || !pcMtWait) return Promise.resolve(pcMtUp);
+    return Promise.race([pcMtWait, new Promise((r) => setTimeout(() => r(false), 300))]);
   }
   const pcMtLang = (text, lang) => {
     const l = String(lang && lang !== 'auto' ? lang : chatScriptLang(text) || '').toLowerCase();
@@ -8305,21 +8308,27 @@
   async function pcMt(src, lang, prev = []) {
     const text = String(src || '').replace(/\s+/g, ' ').trim();
     const l = text && pcMtLang(text, lang);
-    if (!l || !(await pcMtReady())) return '';
+    if (!l) return '';
     const key = l + '\t' + text;
     if (pcMtCache.has(key)) return pcMtCache.get(key);
+    if (!(await pcMtReady())) return '';
     const ask = async (content) => {
       const t = await pcMtSend('/v1/chat/completions', { messages: [{ role: 'user', content }], temperature: 0, top_k: 1, top_p: 0.6, repeat_penalty: 1.05, max_tokens: 160 }, 6000);
       try {
         return String(JSON.parse(t).choices[0].message.content || '').replace(/\s+/g, ' ').trim();
       } catch {
+        // 답이 없다(멈췄거나 다시 켜지는 중) — 이 줄부터 구글로 옮기고, 10초 뒤에 다시 묻는다(pcMtReady)
+        pcMtUp = false;
+        pcMtAt = Date.now();
         return '';
       }
     };
     let out = '';
     if (prev.length) out = await ask(`【背景信息】\n${prev.join('\n')}\n\n请结合背景信息将以下文本翻译为韩语。\n\n【待翻译文本】\n${text}`);
     // 앞 대사까지 함께 옮겨 길어진 답은 버리고 이 줄만 다시
+    if (!pcMtUp) return '';
     if (!pcMtGood(out, text, l)) out = await ask(`将以下文本翻译为韩语，注意只需要输出翻译后的结果，不要额外解释：\n\n${text}`);
+    if (!pcMtUp) return ''; // 못 물어본 것을 '못 옮긴 줄' 로 기억하지 않는다
     if (!pcMtGood(out, text, l)) out = '';
     if (pcMtCache.size > 3000) pcMtCache.clear();
     pcMtCache.set(key, out);
@@ -11672,6 +11681,15 @@
 
   // 영상 아래쪽 띠를 떠서 자막 줄을 찾는다. 다른 곳에서 온 영상(그림을 읽을 수 없음)은 SecurityError 를 던진다.
   // short: 한두 글자 줄도 찾는다(hsFind) — 기본은 2초 늦춰 보여 주는 영상만
+  // 같은 줄의 흔들린 상자인가(느슨하게): 아래 끝이 같은 높이(4화소 안)이고 가로로 거의 포개진다. 움직이는 배경이 글자 둘레에 붙었다
+  // 떨어졌다 하면 같은 줄도 볼 때마다 폭·높이가 달라 hsSame 이 아니라고 한다.
+  function hsRoughly(a, b) {
+    if (!a || !b || Math.abs(a.y + a.h - b.y - b.h) > 4) return false;
+    const both = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const [small, big] = [Math.min(a.w, b.w), Math.max(a.w, b.w)];
+    return both >= small * 0.9 && small >= big * 0.6;
+  }
+
   function hsGrab(v, short = !!(hs && hs.v === v && hs.vd && typeof hs.vd === 'object')) {
     const vw = v.videoWidth;
     const vh = v.videoHeight;
@@ -11724,6 +11742,35 @@
     // one: 한두 글자 줄(hsFind weak) — 도우미가 줄을 가르지 않고(是 = 日 + 아래를 두 줄로 갈라 '起' 로 읽었다) 한 글자도 받는다
     // (예전 도우미는 한자 둘 넘게만 받아 심문 장면의 대답 '是' 셋을 모두 버렸다). 옛 도우미는 이 칸을 모른 체한다.
     return { w: W, h: H, vh: Math.round(f.vh * sc), rows: span(ry, lineH * sc), core, n: f.n || 1, ...(f.weak ? { one: 1 } : {}), px: btoa(bin) };
+  }
+
+  // 글자 읽기 미리 깨우기(2026-12-15). 도우미는 한동안 안 쓴 언어의 인식기를 닫아 두고, 다시 띄우는 데 언어마다 0.3~1.2초가 걸린다.
+  // 첫 자막이 보인 뒤에야 깨우면 그 줄과 뒤 줄들이 밀려, 쉬다가 처음 튼 영상은 앞부분 번역이 통째로 안 나왔다(사용자: 같은 영상이
+  // 처음에는 17초 뒤에야, 다시 틀면 1~3초 만에). 그래서 영상이 시작되면 지난번 박힌 자막을 읽은 언어들로 글자 없는 줄무늬 그림을
+  // 한 번 읽혀 둔다. 박힌 자막 영상을 본 적 없는 사람(hsLangs 없음)에게는 아무것도 하지 않는다.
+  let hsUsedAt = 0; // 이 탭에서 마지막으로 그림을 읽힌 때
+  function hsWarm() {
+    const langs = GM_getValue('hsLangs', null);
+    if (!Array.isArray(langs) || !langs.length || Date.now() - hsUsedAt < 4 * 60000) return;
+    hsUsedAt = Date.now();
+    const w = 300;
+    const h = 60;
+    const d = new Uint8Array(w * h * 4).fill(20);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (y >= 18 && y < 42 && x >= 30 && x < 270 && (x >> 2) & 1) d[i] = d[i + 1] = d[i + 2] = 245;
+        d[i + 3] = 255;
+      }
+    let bin = '';
+    for (let i = 0; i < d.length; i += 32768) bin += String.fromCharCode.apply(null, d.subarray(i, i + 32768));
+    GM_xmlhttpRequest({
+      method: 'POST',
+      url: HS_URL,
+      data: JSON.stringify({ w, h, vh: 720, rows: [16, 44], core: [16, 44], n: 1, warm: 1, langs: langs.slice(0, 4), px: btoa(bin) }),
+      headers: { 'Content-Type': 'text/plain' },
+      timeout: 20000,
+    });
   }
 
   // 읽은 글이 자막인가. 1.33 도우미는 언어마다 엔진이 가른다(j.ok — 그 언어 글자 비율·확신도·뒤범벅 꼴). 옛 도우미(중국어만):
@@ -11893,6 +11940,10 @@
     }
     const sl = hsSlot(st, f);
     if (seg) seg.reading = true;
+    else (st.pre || (st.pre = [])).push(f);
+    const unpre = () => {
+      if (st.pre) st.pre = st.pre.filter((x) => x !== f);
+    };
     // 글자 읽기 중인 수(st.flying)와 그 가운데 언어를 아직 못 정한 자리(크레딧·화면 속 글씨 등 — 여러 언어로 읽어 보느라
     // 0.3~1.1초 걸린다)의 수(st.loose). 자막 자리의 줄은 loose 한 읽기 하나를 기다리지 않는다(hsJump).
     const loose = !sl.lang;
@@ -11910,6 +11961,7 @@
     const at = (st.readAt = Date.now());
     const failed = () => {
       land();
+      unpre();
       if (seg) seg.reading = false;
       hsFails++;
       hsNext = Date.now() + Math.min(30000, 2000 * hsFails);
@@ -11919,6 +11971,7 @@
     if (!st.cands) st.cands = await hsGuessLangs(st.key).catch(() => [...RC.hardsub.fallback]);
     const taken = st.slots.filter((x) => x !== sl && x.lang).map((x) => x.lang);
     crop.langs = sl.lang ? [sl.lang] : [...st.cands.filter((c) => !taken.includes(c)), ...st.cands.filter((c) => taken.includes(c))];
+    hsUsedAt = Date.now();
     GM_xmlhttpRequest({
       method: 'POST',
       url: HS_URL,
@@ -11938,11 +11991,13 @@
         // (seg.reading)으로 남아 다시 읽지 않는다. 예전에는 번역(구글 0.3~1.5초, 가끔 3초)까지 끝나야 다음 줄을 읽어, 대사가
         // 쉬지 않고 이어지면 줄이 밀려 2초를 다 쓰고 — 늦게 읽은 줄은 화면이 이미 지나가 버려졌다(2026-12-10 유쿠 疾风劲草 3배속
         // 10분: 잘 읽은 줄 가운데 是情報人員·對待叛徒·你要去大陸了·有没有漏带东西·顺路给从文送过去 … 수십 줄이 안 뜸).
-        const apart = !!(seg && st.vd && typeof st.vd === 'object');
-        if (apart) land();
+        // 늦추기를 켜기 전(영상 맨 처음)에도 같다(2026-12-15): 첫 번역이 늦으면 그동안 지나간 줄을 못 읽었다. 이때는 줄 칸이 없어,
+        // 옮기는 중인 줄을 st.pre 에 적어 두고 다시 읽지 않는다.
+        land();
         let good = hsAccept(j);
         sl.n++;
         if (good) {
+          st.roughAt = st.roughN = 0;
           sl.ok++;
           sl.conf += +j.conf || 0;
         }
@@ -11979,11 +12034,13 @@
             // 한국어일 수도 있던 영상(ytMaybe)에서 박힌 외국어 자막을 네 줄, 언어까지 굳혀 읽었고 내 언어 줄은 한 번도 없었다 — 외국 영상이다.
             // 한국 영상에 박힌 영어 간판·가사 몇 줄로는 바꾸지 않는다(한국어 줄이 먼저 읽히면 그 영상은 더 읽지 않는다).
             if (sl.lang && st.hits >= 4 && !st.mineSeen && ytMaybe()) ytFlipForeign(from);
-            if (!st.on && (st.hits >= 2 || (j.conf >= 80 && (j.text.match(/\p{L}/gu) || []).length >= 6))) {
+            // 한 줄만으로 믿는 확신도: 80, 한자는 75(바르게 읽은 첫 대사 '你們是什麼人' 이 78~86 으로 오갔다 — 2026-12-15)
+            if (!st.on && (st.hits >= 2 || (j.conf >= (/^(zh|yue)/.test(from) ? 75 : 80) && (j.text.match(/\p{L}/gu) || []).length >= 6))) {
               st.on = true;
+              if (String(GM_getValue('hsLangs', '')) !== String(st.cands)) GM_setValue('hsLangs', [...st.cands]); // 다음 영상에서 미리 깨울 언어(hsWarm)
               if (st.v === liveVideo) liveVideo = null; // 실시간 자막을 띄우던 영상 — 이제 이쪽이 쓴다
               dubStatus();
-              vdStart(st); // 2초 늦춰 보여 주기 — 이제부터 원래 자막과 같은 순간에
+              vdStart(st, f); // 2초 늦춰 보여 주기 — 이제부터 원래 자막과 같은 순간에
             }
             try {
               // 로마자 언어는 원문 언어를 알려 준다 — 짧은 줄은 구글이 다른 로마자 언어로 잘못 알아보기도 한다
@@ -11999,13 +12056,14 @@
           sl.votes = {};
           sl.bad = 0;
         }
-        // 번역이 따로 오면(apart) 늦게 시작한 읽기의 답이 먼저 올 수 있다 — 더 늦게 시작한 읽기가 적어 둔 st.read 는 덮지 않고,
+        // 번역은 줄마다 따로 온다 — 늦게 시작한 읽기의 답이 먼저 올 수 있다. 더 늦게 시작한 읽기가 적어 둔 st.read 는 덮지 않고,
         // 이 줄 칸(seg)에는 늘 이 읽기의 것(mine)을 붙인다(st.read 를 붙였더니 앞 줄 칸에 뒤 줄 번역이 붙어 앞 줄이 안 떴다)
         const mine = { ...f, text: j.text, ko, good, at };
-        if (!(apart && st.read && st.read.at > at)) st.read = mine;
-        if (!apart) land();
-        // 늦추기를 켜기 전에 읽기 시작한 줄(자막 같은 줄이 처음 보인 순간 늦추기를 켠다) — 그새 줄 목록에 적힌 같은 줄에 붙인다
-        if (!seg && st.vd && typeof st.vd === 'object' && st.seg && !st.seg.read && (hsSame(st.seg.f, f) || hsSame(st.seg.last, f))) seg = st.seg;
+        if (!(st.read && st.read.at > at)) st.read = mine;
+        unpre();
+        // 늦추기를 켜기 전에 읽기 시작한 줄(자막 같은 줄이 처음 보인 순간 늦추기를 켠다) — 그새 줄 목록에 적힌 같은 줄에 붙인다.
+        // 번역이 오는 동안 다음 줄로 넘어갔을 수 있어 맨 뒤 줄들까지 본다 — 화면은 2초 늦으니 그 줄은 아직 뜰 때가 남았다.
+        if (!seg && st.vd && typeof st.vd === 'object' && st.tl) seg = st.tl.slice(-4).reverse().find((s) => !s.read && (hsSame(s.f, f) || hsSame(s.last, f))) || null;
         if (seg) {
           // 같은 줄(이 토막의 앞 읽기, 이어 붙은 앞 토막)을 조금 다르게 읽었으면 앞 번역 그대로 — 줄 가운데서 번역이 바뀌지 않게
           const p = st.vd && typeof st.vd === 'object' && good ? hsPrevPart(st, seg) : null;
@@ -12018,7 +12076,7 @@
         if (st.vd && typeof st.vd === 'object') return; // 늦춰 보여 주는 중 — 띄우기는 보이는 화면 시각에 맞춰(hsRenderDelayed)
         // 줄이 번역보다 먼저 사라졌어도(1~2초짜리 자막) 방금까지 보이던 줄이면 띄운다 — hsRender 가 잠깐 더 둔다.
         // 예전에는 늦게 온 번역을 버려서, 짧은 대사가 이어지는 장면은 읽어 놓고도 한 줄도 못 보였다.
-        if (good && ko && st.on && !hsYields(st) && !(st.seen && hsSame(st.seen, f)) && Date.now() - st.readAt < 2500) hsShow(st, mine);
+        if (good && ko && st.on && st.read === mine && !hsYields(st) && !(st.seen && hsSame(st.seen, f)) && Date.now() - at < 2500) hsShow(st, mine);
         hsRender();
       },
       onerror: failed,
@@ -12113,6 +12171,7 @@
       hsStop();
       hs = { v, key, on: false, hits: 0, lines: 0, ticks: 0, miss: 0, seen: null, cand: null, same: 0, read: null, busy: false, showing: false,
         shown: null, shownAt: 0, slots: [], cands: null, detects: 0, last: '', mine: false };
+      hsWarm();
     }
     const st = hs;
     // 듣고 옮기는 영상(earStart)에서 화면의 글을 여덟 줄 읽었는데 들은 말과 같은 것이 하나도 없다 — 자막이 아니다. 그만 읽는다(PC 가 바쁘다).
@@ -12157,10 +12216,11 @@
       }
       st.weakSeen++;
       st.weakCand = f;
-      if (st.weakSeen >= 2 && !st.vd && !dubMayOwn(v) && Date.now() > (st.vdNext || 0)) vdStart(st);
+      if (st.weakSeen >= 2 && !st.vd && !dubMayOwn(v) && Date.now() > (st.vdNext || 0)) vdStart(st, f);
       f = null;
     }
     if (!f) {
+      st.prev = null;
       // 한 번 못 찾은 것은 넘긴다(장면 바뀜·흔들림) — 두 번 이어 없으면 자막이 사라진 것
       if (++st.miss >= 2) {
         st.seen = null;
@@ -12196,10 +12256,20 @@
     // 자막 같은 줄이 두 번 이어 보이면(읽기 전에) 바로 늦추기를 켠다. 외국어 자막을 두 줄 읽은 뒤(hs.on) 켜면 그동안 지나간
     // 영상 첫머리의 짧은 줄(老板 같은 두 글자)은 번역을 못 띄웠다(사용자 2026-12-08: 박힌 말이 처음에만 번역 안 됨). 띄우기는
     // 여전히 hs.on 뒤 — 늦춘 2초 안이라 첫 줄도 제때 뜬다. 사람이 만든 자막 파일이 있을 수 있는 영상(받는 중)은 그쪽이 맡을 수 있어 hs.on 까지 기다린다.
-    if (!st.vd && st.same >= 2 && !dubMayOwn(v) && Date.now() > (st.vdNext || 0)) vdStart(st);
+    if (!st.vd && st.same >= 2 && !dubMayOwn(v) && Date.now() > (st.vdNext || 0)) vdStart(st, f);
     // 늦추는 중에는 줄마다 한 번: 이미 읽었거나 읽는 줄은 다시 안 읽는다(다른 줄을 읽어 st.read 가 바뀌어도)
-    const done = late && st.seg && (st.seg.reading || (st.seg.read && st.seg.read.good));
-    if (st.same >= 2 && (!st.busy || hsJump(st, f)) && !done && !(st.read && hsSame(f, st.read))) hsRead(st, f, late ? st.seg : null);
+    // 영상의 첫 자막을 빨리 알아보기(2026-12-15 유튜브 LGHbsz3A-gU): 움직이는 배경 탓에 첫 대사의 상자가 볼 때마다 조금씩 달라(폭 150 →
+    // 167 → 189) '똑같이 두 번'(same)이 되기까지 1~3초가 걸렸고, 그동안의 첫 한두 줄을 잃었다. 아직 자막을 읽은 적 없는 영상에서는
+    // 거의 같은 자리에 두 번 이어 보이면 읽어 본다. 화면은 글로 읽힌 뒤에 늦추므로(hsRead → st.on → vdStart) 자막 아닌 무늬로 영상이
+    // 멈칫하지는 않는다. 못 읽은 무늬를 자꾸 읽지 않게 사이를 벌린다(1초에서 4초까지, 글로 읽히면 바로).
+    const rough = !st.on && !st.vd && st.same < 2 && hsRoughly(f, st.prev) && Date.now() >= (st.roughAt || 0);
+    st.prev = f;
+    const seg = st.vd && typeof st.vd === 'object' ? st.seg : null; // 방금 늦추기를 켰으면 그 줄도 칸이 있다(vdStart)
+    const done = (seg && (seg.reading || (seg.read && seg.read.good))) || (st.pre && st.pre.some((x) => hsSame(f, x)));
+    if ((st.same >= 2 || rough) && (!st.busy || hsJump(st, f)) && !done && !(st.read && hsSame(f, st.read))) {
+      if (rough) st.roughAt = Date.now() + Math.min(4000, 1000 + 500 * (st.roughN = (st.roughN || 0) + 1));
+      hsRead(st, f, seg);
+    }
     hsRender();
   }
 
@@ -12379,9 +12449,11 @@
     return d;
   }
 
-  async function vdStart(st) {
+  // first: 늦추기를 켜게 한 줄(지금 보이는 줄)
+  async function vdStart(st, first = null) {
     const D = RC.video.hsDelayMs;
     const v = st.v;
+    const tick = st.ticks;
     if (dub && dub.ear && dubOwns(v) && dub.sentences.length && !hsBusy(v)) return; // 듣고 옮기는 중 — 진짜 자막이 꾸준히 읽힐 때만 늦춘다
     if (!(D > 0) || vd || st.vd || typeof v.requestVideoFrameCallback !== 'function' || typeof createImageBitmap !== 'function') return;
     if (typeof AudioContext !== 'function') return;
@@ -12432,6 +12504,15 @@
     st.shown = null;
     vdLook(me);
     vdFreeze(me); // 2초를 모으는 동안 지금 그림 그대로(한 번 멈칫)
+    // 그 그림에 보이는 줄을 줄 목록에 바로 적는다. 다음에 볼 때(0.25초 뒤) 적었더니, 그새 사라진 첫 줄은 칸이 없어 번역이 와도
+    // 못 띄웠다(2026-12-15 유튜브 LGHbsz3A-gU 첫 대사 '你們是什么人' — 멈춘 그림에 2초나 보이는데 번역이 없었다).
+    if (first && !(st.tl && st.tl.length) && (hsSame(first, st.seen) || hsRoughly(first, st.seen) || hsSame(first, st.weakCand))) {
+      const reading = !!(st.pre && st.pre.some((x) => hsSame(first, x))); // 이미 읽는 중 — 다 되면 이 칸에 붙는다(hsRead)
+      if (reading || st.ticks === tick || (st.read && hsSame(first, st.read))) {
+        hsTrack(st, first);
+        if (reading && st.seg) st.seg.crop = null;
+      }
+    }
     if (v.paused) vdPause(me, true);
     const on = (target, type, fn) => {
       target.addEventListener(type, fn);

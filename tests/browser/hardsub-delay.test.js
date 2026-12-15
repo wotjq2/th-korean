@@ -13,7 +13,7 @@ const { sleep } = require('./lib/chrome');
 const T = { timeout: 90000 };
 const D = 2000; // config 기본 hsDelayMs
 
-// [시작 ms, 끝 ms, 줄] — 재생 단추를 누른 때부터
+// [시작 ms, 끝 ms, 줄, 흔들림?] — 재생 단추를 누른 때부터. 흔들림 1 = 글자 오른쪽에 밝은 무늬가 붙었다 떨어졌다 한다(움직이는 배경)
 const LINES = [
   [1000, 3000, '我们得赶快离开这里'],
   [3400, 3800, '走'],
@@ -43,6 +43,8 @@ function frame() {
   if (text) {
     g.font = 'bold 40px "Microsoft YaHei", "Segoe UI", sans-serif'; g.textAlign = 'center';
     g.lineWidth = 6; g.strokeStyle = '#000'; g.strokeText(text, VW / 2, VH * 0.9); g.fillStyle = '#fff'; g.fillText(text, VW / 2, VH * 0.9);
+    const n = L[3] ? [0, 2, 1, 3][Math.floor(t / 110) % 4] : 0;
+    if (n) { g.textAlign = 'left'; const x = VW / 2 + g.measureText(text).width / 2 + 4; g.strokeText('川'.repeat(n), x, VH * 0.9); g.fillText('川'.repeat(n), x, VH * 0.9); }
   }
   if (text !== cur) { cur = text; document.documentElement.setAttribute('data-test-sub', text); if (t0) __log.push({ text, at: performance.now() - t0 }); }
 }
@@ -164,6 +166,17 @@ describe('화면 자막 영상 2초 늦춰 보여 주기', () => {
     assert.ok(seen.every((x) => x === 'none' || x === -1), `앞 영상 그림이 남음 ${seen}`);
   });
 
+  // 2026-12-15 사용자: 쉬다가 처음 튼 박힌 자막 영상은 앞부분 번역이 안 나오고, 두 번째부터 나온다 — 도우미가 닫아 둔 글자
+  // 인식기를 첫 자막이 보인 뒤에야 깨웠다. 영상이 시작되면 지난번 읽은 언어로 미리 깨운다.
+  test('박힌 자막을 읽은 적 있으면 다음 영상은 첫 자막을 읽기 전에 글자 읽기를 깨운다', T, async () => {
+    const langs = await S.getStore('gm:hsLangs');
+    assert.ok(Array.isArray(langs) && langs.includes('zh-CN'), `읽은 언어를 적어 둔다 ${JSON.stringify(langs)}`);
+    await t.go('https://drama.example.com/ep1-next');
+    await t.click('#go');
+    await t.until(`document.documentElement.getAttribute('data-test-warm')`, 8000, '미리 깨우기');
+    assert.equal(await t.ev(`document.documentElement.getAttribute('data-test-warm')`), `${langs.slice(0, 4).join(',')}|0`, '자막을 하나도 읽기 전에');
+  });
+
   test('확장 오류 없음', async () => {
     assert.deepEqual(t.errors(), []);
   });
@@ -196,6 +209,7 @@ describe('영상 첫머리의 짧은 줄도 띄운다', () => {
     const log = await t.ev('__log');
     const ours = await t.ev('__ours');
     const report = JSON.stringify({ log, ours });
+    assert.equal(await t.ev(`document.documentElement.getAttribute('data-test-warm')`), null, '박힌 자막을 본 적 없는 사람에게는 미리 깨우지 않는다');
     const on = ours.find((x) => x.text.includes('老板'));
     assert.ok(on, `'老板' 번역을 띄웠다 ${report}`);
     const gone = log[log.findIndex((x) => x.text === '老板') + 1];
@@ -207,6 +221,121 @@ describe('영상 첫머리의 짧은 줄도 띄운다', () => {
     const want = Math.max(gone.at, first + keep) + D;
     assert.ok(off && off.at > gone.at + D - 400 && off.at < want + 400, `'老板' 을 ${off && Math.round(off.at)} 에 내림(기대 ${Math.round(gone.at + D)}~${Math.round(want)}) ${report}`);
     assert.ok(ours.some((x) => x.text.includes('你这是打算去哪儿')), `둘째 줄 ${report}`);
+  });
+
+  test('확장 오류 없음', async () => {
+    assert.deepEqual(t.errors(), []);
+  });
+});
+
+// 2026-12-15 유튜브 LGHbsz3A-gU: 첫 대사('你們是什么人', 0.6초)가 늦추기를 켜는 사이에 사라져, 멈춘 첫 그림에 2초나 보이는데도
+// 번역이 안 떴다 — 줄 목록에는 다음에 볼 때(0.25초 뒤) 적었기 때문.
+const BLINK = [
+  [900, 1480, '你们到底是什么人'],
+  [2300, 4300, '你这是打算去哪儿'],
+  [4700, 6700, '我们明天再说吧'],
+];
+describe('늦추기를 켜는 사이에 사라진 첫 줄도 띄운다', () => {
+  let S;
+  let t;
+  before(async () => {
+    S = await open({ pages: { 'drama.example.com': pageOf(BLINK) }, glossary: '', prelude: path.join(__dirname, 'lib/fake-helper.js') });
+    await S.setMyLang('ko');
+    await S.setStore({ 'gm:remoteConfig': { text: fs.readFileSync(path.join(__dirname, '../../config.json'), 'utf8'), at: Date.now() } });
+    t = await S.chrome.tab();
+    await t.go('https://drama.example.com/ep5');
+    await t.click('#go');
+  });
+  after(async () => S && S.close());
+
+  test('첫 줄 번역이 멈춘 그림 위에 뜨고, 둘째 줄이 보이기 전에 내린다', T, async () => {
+    await played(t, BLINK, 'https://drama.example.com/ep5');
+    await sleep(D + 1000);
+    const ours = await t.ev('__ours');
+    const log = await t.ev('__log');
+    const report = JSON.stringify({ log, ours });
+    const on = ours.find((x) => x.text.includes(BLINK[0][2]));
+    assert.ok(on, `첫 줄 번역을 띄웠다 ${report}`);
+    const second = log.find((x) => x.text === BLINK[1][2]).at + D;
+    assert.ok(on.at < second - 500, `첫 줄이 늦지 않게(${Math.round(on.at)}) ${report}`);
+    const off = ours[ours.indexOf(on) + 1];
+    assert.ok(off && off.at < second + 300, `둘째 줄이 보일 때는 내렸다 ${report}`);
+    assert.ok(ours.some((x) => x.text.includes(BLINK[1][2])) && ours.some((x) => x.text.includes(BLINK[2][2])), `뒤의 줄들 ${report}`);
+  });
+
+  test('확장 오류 없음', async () => {
+    assert.deepEqual(t.errors(), []);
+  });
+});
+
+// 같은 영상에서: 뒤 배경이 움직여 첫 대사의 상자가 볼 때마다 폭이 달랐다(150 → 167 → 189). 똑같은 상자가 두 번 이어 보여야 읽기
+// 시작해서 첫 한두 줄(1~3초)을 다섯 번에 네 번 놓쳤다 — 거의 같은 자리면 읽어 보고, 글로 읽히면 그때 늦춘다.
+const WOBBLE = [
+  [900, 2300, '你们到底是什么人', 1],
+  [2700, 4300, '你这是打算去哪儿', 1],
+  [4700, 6700, '我们明天再说吧'],
+];
+describe('배경이 움직여 상자가 흔들리는 첫 줄도 띄운다', () => {
+  let S;
+  let t;
+  before(async () => {
+    S = await open({ pages: { 'drama.example.com': pageOf(WOBBLE) }, glossary: '', prelude: path.join(__dirname, 'lib/fake-helper.js') });
+    await S.setMyLang('ko');
+    await S.setStore({ 'gm:remoteConfig': { text: fs.readFileSync(path.join(__dirname, '../../config.json'), 'utf8'), at: Date.now() } });
+    t = await S.chrome.tab();
+    await t.go('https://drama.example.com/ep6');
+    await t.click('#go');
+  });
+  after(async () => S && S.close());
+
+  test('첫 줄과 둘째 줄 번역이 그 줄이 보이는 동안 뜬다', T, async () => {
+    await played(t, WOBBLE, 'https://drama.example.com/ep6');
+    await sleep(D + 1000);
+    const ours = await t.ev('__ours');
+    const log = await t.ev('__log');
+    const report = JSON.stringify({ log, ours, ocr: await t.ev(`document.documentElement.getAttribute('data-test-ocr')`) });
+    for (const [, , src] of WOBBLE) {
+      const g = log[log.findIndex((x) => x.text === src) + 1];
+      const o = ours.find((x) => x.text.includes(src));
+      assert.ok(o && o.at < g.at + D, `${src}: 늦춘 화면에서 사라지기 전에 떴다 ${report}`);
+    }
+  });
+
+  test('확장 오류 없음', async () => {
+    assert.deepEqual(t.errors(), []);
+  });
+});
+
+// 자막이 아닌 무늬(글로 읽히지 않는 것)만 있는 영상 — 늦추지 않고, 글자 읽기를 쉬지 않고 부르지도 않는다.
+const NOISE = [[500, 14000, '川川三川三川川', 1]];
+describe('글로 읽히지 않는 흔들리는 무늬', () => {
+  let S;
+  let t;
+  let tmp;
+  before(async () => {
+    tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(require('os').tmpdir()), 'lzk-noise-'));
+    const pre = path.join(tmp, 'prelude.js');
+    const src = fs.readFileSync(path.join(__dirname, 'lib/fake-helper.js'), 'utf8');
+    const blind = src.replace("return reply(text ? {", "return reply(text && !/川/.test(text) ? {");
+    assert.notEqual(blind, src);
+    fs.writeFileSync(pre, blind);
+    S = await open({ pages: { 'drama.example.com': pageOf(NOISE) }, glossary: '', prelude: pre });
+    await S.setMyLang('ko');
+    await S.setStore({ 'gm:remoteConfig': { text: fs.readFileSync(path.join(__dirname, '../../config.json'), 'utf8'), at: Date.now() } });
+    t = await S.chrome.tab();
+    await t.go('https://drama.example.com/ep7');
+    await t.click('#go');
+  });
+  after(async () => {
+    if (S) await S.close();
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  test('글자 읽기를 드문드문만 부른다', T, async () => {
+    await t.until('t0 > 0 && performance.now() - t0 > 13500', 40000, '무늬 13초');
+    const ocr = Number(await t.ev(`document.documentElement.getAttribute('data-test-ocr')`));
+    assert.ok(ocr >= 1 && ocr <= 14, `13초에 글자 읽기 ${ocr}번`);
+    assert.deepEqual(await t.ev('__ours'), [], '아무것도 띄우지 않는다');
   });
 
   test('확장 오류 없음', async () => {
@@ -263,6 +392,65 @@ describe('대사가 쉬지 않고 이어지고 번역이 느려도 줄을 빠뜨
       if (!a || !g || !o || o.at < a.at + D - 350 || o.at > g.at + D) missed.push(`${src} ${o ? Math.round(o.at - a.at - D) + 'ms' : '안 뜸'}`);
     }
     assert.deepEqual(missed, [], report);
+  });
+
+  test('확장 오류 없음', async () => {
+    assert.deepEqual(t.errors(), []);
+  });
+});
+
+// 2026-12-15 사용자: 쉬다가 처음 튼 영상은 첫 번역이 늦고, 그동안 지나간 줄도 빠진다. 늦추기(canvas)를 켜기 전에는 번역이 끝나야
+// 다음 줄을 읽었다. 늦추기를 아예 못 켜는 영상으로 꾸며(createImageBitmap 실패 → 실시간으로만), 첫 줄 번역을 3초 늦춘다:
+// 그동안 나온 둘째·셋째 줄을 제때 읽어 띄우고, 같은 줄을 두 번 읽지 않으며, 뒤늦게 온 첫 줄 번역이 지금 줄을 덮지 않아야 한다.
+const EARLY = [
+  ...LINES, // 늦추기를 켰다가 거두는 동안 지나간다
+  [13000, 14500, '你昨天晚上去哪儿了'],
+  [14700, 16200, '我一直在公司加班'],
+  [16400, 17900, '别骗我了我都知道'],
+  [18100, 19600, '你听我解释好不好'],
+];
+describe('늦추기 없이 볼 때도 번역을 기다리는 동안 다음 줄을 읽는다', () => {
+  let S;
+  let t;
+  let tmp;
+  before(async () => {
+    tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(require('os').tmpdir()), 'lzk-early-'));
+    const pre = path.join(tmp, 'prelude.js');
+    fs.writeFileSync(pre, `${fs.readFileSync(path.join(__dirname, 'lib/fake-helper.js'), 'utf8')}\ncreateImageBitmap = () => Promise.reject(new Error('시험: 그림 모으기 실패'));\n`);
+    S = await open({ pages: { 'drama.example.com': pageOf(EARLY) }, glossary: '', prelude: pre });
+    await S.setMyLang('ko');
+    await S.setStore({ 'gm:remoteConfig': { text: fs.readFileSync(path.join(__dirname, '../../config.json'), 'utf8'), at: Date.now() } });
+    S.fake.opts.mtDelay = (q) => (q === EARLY[5][2] ? 3000 : 150);
+    t = await S.chrome.tab();
+    await t.go('https://drama.example.com/ep4');
+    await t.click('#go');
+  });
+  after(async () => {
+    if (S) {
+      S.fake.opts.mtDelay = 0;
+      await S.close();
+    }
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  test('느린 줄 뒤의 줄들이 제때 뜨고, 늦게 온 번역이 덮지 않는다', T, async () => {
+    await t.until(`t0 > 0 && performance.now() - t0 > 12500`, 30000, '늦추기를 거둔 뒤');
+    assert.equal(await t.ev(`!!document.querySelector('canvas.lzk-vdelay')`), false, '늦추기 없음');
+    const ocr0 = Number(await t.ev(`document.documentElement.getAttribute('data-test-ocr')`));
+    await t.until(`performance.now() - t0 > 20500`, 30000, '줄 모두 지나감');
+    const ocr = Number(await t.ev(`document.documentElement.getAttribute('data-test-ocr')`)) - ocr0;
+    const ours = (await t.ev('__ours')).filter((x) => x.at > 12500);
+    const log = (await t.ev('__log')).filter((x) => x.at > 12500);
+    const report = JSON.stringify({ log, ours, ocr });
+    for (const [, , src] of EARLY.slice(6)) {
+      const a = log.find((x) => x.text === src);
+      const g = log[log.indexOf(a) + 1];
+      const o = ours.find((x) => x.text.includes(src));
+      assert.ok(a && g && o && o.at < g.at, `${src}: 그 줄이 보이는 동안 떴다 ${report}`);
+    }
+    const first = ours.find((x) => x.text.includes(EARLY[5][2]));
+    assert.ok(!first, `3초 늦은 첫 줄 번역이 뒤 줄을 덮지 않는다 ${report}`);
+    assert.ok(ocr <= 6, `네 줄에 글자 읽기 ${ocr}번 — 번역을 기다리는 줄을 다시 읽지 않는다 ${report}`);
   });
 
   test('확장 오류 없음', async () => {

@@ -12,14 +12,17 @@
     $repo = 'wotjq2/th-korean'
     $dir = Join-Path $env:LOCALAPPDATA 'th-korean-helper'
     $exe = Join-Path $dir '번역도우미.exe'
+    # 설치 창의 글은 한국어 윈도우면 한국어, 아니면 영어로(이 창의 글꼴은 태국어·아랍어·힌디어 …를 못 그린다).
+    $isKo = [System.Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'ko'
+    function T2([string]$k, [string]$e) { if ($isKo) { $k } else { $e } }
     $gh = @{ 'User-Agent' = 'th-korean-helper'; Accept = 'application/vnd.github+json' }
     try {
-        Write-Host "번역 도우미를 설치합니다 → $dir" -ForegroundColor Cyan
+        Write-Host (T2 "번역 도우미를 설치합니다 → $dir" "Installing the Translation Helper → $dir") -ForegroundColor Cyan
         Get-Process -Name '번역도우미', 'LineHelper' -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Milliseconds 800
         New-Item -ItemType Directory -Force $dir | Out-Null
 
-        Write-Host '1/5 프로그램 파일 받는 중…'
+        Write-Host (T2 '1/5 프로그램 파일 받는 중…' '1/5 Downloading the program files…')
         $files = Invoke-RestMethod "https://api.github.com/repos/$repo/contents/line-helper?ref=main" -Headers $gh
         foreach ($f in $files | Where-Object { $_.type -eq 'file' }) {
             # 파일 지문(sha)으로 받는다 — raw 주소는 올린 뒤 몇 분 동안 옛 사본을 줄 수 있다.
@@ -27,7 +30,7 @@
             [IO.File]::WriteAllBytes((Join-Path $dir $f.name), [Convert]::FromBase64String($blob.content))
         }
 
-        Write-Host '2/5 Node.js 확인…'
+        Write-Host (T2 '2/5 Node.js 확인…' '2/5 Checking Node.js…')
         $node = $null
         $mine = Join-Path $dir 'node\node.exe'
         $sys = Get-Command node.exe -ErrorAction SilentlyContinue
@@ -36,7 +39,7 @@
         else {
             # PS 5.1 의 Invoke-RestMethod 는 JSON 배열을 통째 하나로 흘려보낸다 — 괄호로 감싸야 판마다 나뉜다.
             $v = ((Invoke-RestMethod 'https://nodejs.org/dist/index.json') | Where-Object { $_.lts } | Select-Object -First 1).version
-            Write-Host "   Node.js $v 휴대용을 받는 중… (1~2분)"
+            Write-Host (T2 "   Node.js $v 휴대용을 받는 중… (1~2분)" "   Downloading portable Node.js $v… (1-2 minutes)")
             $zip = Join-Path $env:TEMP "node-$v-win-x64.zip"
             Invoke-WebRequest "https://nodejs.org/dist/$v/node-$v-win-x64.zip" -OutFile $zip -UseBasicParsing
             $tmp = Join-Path $dir 'node-tmp'
@@ -50,22 +53,22 @@
         }
         Write-Host "   $node"
 
-        Write-Host '3/5 글자 읽기 모듈(tesseract.js) 까는 중…'
+        Write-Host (T2 '3/5 글자 읽기 모듈(tesseract.js) 까는 중…' '3/5 Installing the text reader (tesseract.js)…')
         $cli = Join-Path (Split-Path $node) 'node_modules\npm\bin\npm-cli.js'
         Push-Location $dir
         $ErrorActionPreference = 'Continue' # npm 이 stderr 에 쓰는 경고를 실패로 보지 않게
         try {
             if (Test-Path $cli) { & $node $cli ci --omit=dev --no-audit --no-fund | Out-Host }
             else { & npm.cmd ci --omit=dev --no-audit --no-fund | Out-Host }
-            if ($LASTEXITCODE -ne 0) { throw "npm ci 실패($LASTEXITCODE)" }
+            if ($LASTEXITCODE -ne 0) { throw (T2 "npm ci 실패($LASTEXITCODE)" "npm ci failed ($LASTEXITCODE)") }
         }
         finally { Pop-Location; $ErrorActionPreference = 'Stop' }
 
-        Write-Host '4/5 번역도우미.exe 만드는 중…'
+        Write-Host (T2 '4/5 번역도우미.exe 만드는 중…' '4/5 Building the program…')
         & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'build.ps1') | Out-Host
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw '번역도우미.exe 를 만들지 못했습니다' }
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw (T2 '번역도우미.exe 를 만들지 못했습니다' 'Could not build the program') }
 
-        Write-Host '5/5 윈도우 켤 때 같이 켜기 · 시작 메뉴 바로가기…'
+        Write-Host (T2 '5/5 윈도우 켤 때 같이 켜기 · 시작 메뉴 바로가기…' '5/5 Start with Windows · Start menu shortcut…')
         # 막 만든 윈도우 사용자에게는 Run 키가 아직 없다 — 없을 때만 만든다(있는 키에 New-Item -Force 를 하면 다른 프로그램의
         # 시작 등록까지 지워질 수 있다). 2026-11-22 깨끗한 윈도우 설치 시험(GitHub Actions)에서 여기서 멈춰 도우미가 안 켜졌다.
         $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -95,18 +98,20 @@
         catch {
             # 반쯤 만든 임시 바로가기(explorer.exe 를 가리킴)는 남기지 않는다
             if ($tmpLnk -and (Test-Path -LiteralPath $tmpLnk)) { Remove-Item -LiteralPath $tmpLnk -Force -ErrorAction SilentlyContinue }
-            Write-Host "   (시작 메뉴 바로가기는 만들지 못했습니다 — 도우미는 그대로 켭니다: $($_.Exception.Message))" -ForegroundColor Yellow
+            Write-Host (T2 "   (시작 메뉴 바로가기는 만들지 못했습니다 — 도우미는 그대로 켭니다: $($_.Exception.Message))" "   (Could not create the Start menu shortcut - the helper still starts: $($_.Exception.Message))") -ForegroundColor Yellow
         }
         Start-Process $exe
 
         Write-Host ''
-        Write-Host '설치 끝! 작업 표시줄 오른쪽 아래의 초록 "태" 아이콘이 번역 도우미입니다.' -ForegroundColor Green
-        Write-Host ' - 영어로 된 프로그램 창에서 Ctrl+Alt+K = 그 자리에 한국어로 덮기 (한 번 더 = 끄기)'
-        Write-Host ' - LINE PC: 입력칸 위 막대에서 언어를 고르면 한국어로 쓰고 Enter 한 번에 바꿔 보냄'
-        Write-Host ' - 새 판은 GitHub 에서 스스로 받고, 윈도우를 켜면 같이 켜집니다.'
+        # '설치 끝!' 과 'Installation complete!' 는 둘 다 — 확장 설정 창이 이 글이 나오면 창을 닫으라고 안내한다(내 언어와 윈도우 언어가 다를 수 있다).
+        Write-Host '설치 끝! · Installation complete!' -ForegroundColor Green
+        Write-Host (T2 ' - 작업 표시줄 오른쪽 아래의 초록 "태" 아이콘이 번역 도우미입니다.' ' - The green icon at the bottom right of the taskbar is the Translation Helper.')
+        Write-Host (T2 ' - 다른 언어로 된 프로그램 창에서 Ctrl+Alt+K = 그 자리에 내 언어로 덮기 (한 번 더 = 끄기)' ' - In any program window, Ctrl+Alt+K shows the text in your language, right where it is (press again to turn off).')
+        Write-Host (T2 ' - LINE PC: 입력칸 위 막대에서 언어를 고르면 내 언어로 쓰고 Enter 한 번에 바꿔 보냄' ' - LINE for PC: choose a language on the bar above the message box, type in your language and press Enter once.')
+        Write-Host (T2 ' - 새 판은 GitHub 에서 스스로 받고, 윈도우를 켜면 같이 켜집니다.' ' - It updates itself from GitHub and starts together with Windows.')
     }
     catch {
-        Write-Host "설치 실패: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host (T2 "설치 실패: $($_.Exception.Message)" "Installation failed: $($_.Exception.Message)") -ForegroundColor Red
         # 어느 줄에서 멈췄는지 — 사용자가 이 화면을 보내 주면 원인을 바로 안다
         Write-Host ($_.InvocationInfo.PositionMessage) -ForegroundColor DarkGray
     }

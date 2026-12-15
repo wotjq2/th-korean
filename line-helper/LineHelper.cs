@@ -177,6 +177,16 @@ static class MyLang
     static readonly Regex Valid = new Regex("^[a-z]{2,3}(-[A-Za-z]{2,4})?$");
     static readonly JavaScriptSerializer json = new JavaScriptSerializer();
 
+    // 화면 글 표(2026-12-15): 단어장 저장소의 ui-<내 언어>.txt — 30개 언어로 사람이 고른 메뉴·알림 글. 확장의 창·페이지와 같은 표다.
+    // 구글이 옮긴 글(tr)보다 먼저 쓴다. 전에는 메뉴를 구글에 한국어로 물어 '끄기' 가 엉뚱한 말로, 이름이 창마다 다르게 나왔다.
+    // 받은 표는 data\ui-table-<언어>.json 에 두어 다음에 켤 때는 처음부터 보인다. 6시간마다 새로 받는다.
+    static Dictionary<string, string> table = new Dictionary<string, string>(); // 빈칸 없앤 소문자 한국어 → 내 언어
+    static string tableText = "";
+    static DateTime tableNext = DateTime.MinValue;
+    static readonly object tableLk = new object();
+    // 글 조각을 끊는 자리 — 스크립트의 UI_RUN 과 같다(따옴표·화살표·줄바꿈에서 끊는다).
+    static readonly Regex Run = new Regex("[ㄱ-ㆎ가-힣](?:[^\\n\"“”'‘’「」→←<>{}\\[\\]|]*[ㄱ-ㆎ가-힣.…!?])?");
+
     static string FileIn(string dir) { return Path.Combine(dir, "mylang.txt"); }
 
     // 크롬이 부른 짧은 실행(ChromeLink)에서: 받은 언어가 지금 것과 다르면 적는다. 켜져 있는 도우미가 알아챈다(Poll).
@@ -217,6 +227,14 @@ static class MyLang
             tr = new Dictionary<string, string>();
             queue.Clear();
             queued.Clear();
+            table = new Dictionary<string, string>();
+            tableText = "";
+            tableNext = DateTime.MinValue;
+            try
+            {
+                if (!Ko && File.Exists(TableFile)) UseTable(File.ReadAllText(TableFile, Encoding.UTF8));
+            }
+            catch { }
             try
             {
                 string cf = CacheFile;
@@ -229,6 +247,73 @@ static class MyLang
     }
 
     static string CacheFile { get { return Path.Combine(dataDir, "ui-" + Code + ".json"); } }
+    static string TableFile { get { return Path.Combine(dataDir, "ui-table-" + Code + ".json"); } }
+
+    static bool UseTable(string text)
+    {
+        Dictionary<string, string> t = json.Deserialize<Dictionary<string, string>>(text);
+        if (t == null || t.Count == 0) return false;
+        table = t;
+        tableText = text;
+        return true;
+    }
+
+    // 표를 새로 받을 때가 됐으면 받는다(뒤에서 부른다 — 엔진이 답할 때까지 기다린다). 바뀌었으면 Changed.
+    public static void RefreshTable()
+    {
+        if (Ko || engine == null || DateTime.UtcNow < tableNext) return;
+        bool changed = false;
+        lock (tableLk)
+        {
+            string code = Code;
+            if (Ko || DateTime.UtcNow < tableNext) return;
+            tableNext = DateTime.UtcNow.AddMinutes(5); // 못 받으면 5분 뒤 다시
+            try
+            {
+                string text = engine.Call("uiTable", code, "", 20000)[0];
+                lock (lk)
+                {
+                    if (code != Code) { tableNext = DateTime.MinValue; return; } // 그 사이 언어가 또 바뀌었다
+                    if (text == tableText) tableNext = DateTime.UtcNow.AddHours(6);
+                    else if (UseTable(text))
+                    {
+                        changed = true;
+                        tableNext = DateTime.UtcNow.AddHours(6);
+                        File.WriteAllText(TableFile, text, Encoding.UTF8);
+                    }
+                }
+            }
+            catch (Exception e) { Log.Write("화면 글 표를 받지 못함: " + e.Message); }
+        }
+        Action c = Changed;
+        if (changed && c != null) try { c(); } catch { }
+    }
+
+    static string Squash(string s) { return Regex.Replace(s, "\\s+", "").ToLowerInvariant(); }
+
+    // 표에 있는 글로: 글 전체가 열쇠면 그대로, 아니면 조각마다 — 조각이 하나라도 없으면 null(구글에 통째로 묻는다).
+    static string FromTable(string ko)
+    {
+        if (table.Count == 0) return null;
+        string v;
+        if (table.TryGetValue(Squash(ko), out v)) return v;
+        bool miss = false;
+        string got = Run.Replace(ko, delegate (Match m)
+        {
+            string t;
+            if (table.TryGetValue(Squash(m.Value), out t)) return t;
+            miss = true;
+            return m.Value;
+        });
+        return miss ? null : got;
+    }
+
+    // 이미 옮길 말을 아는 글인가(모르면 T 는 한국어를 돌려주고 뒤에서 옮긴다).
+    public static bool Known(string ko)
+    {
+        if (Ko || string.IsNullOrEmpty(ko) || !HangulRe.IsMatch(ko)) return true;
+        lock (lk) return FromTable(ko) != null || tr.ContainsKey(ko);
+    }
 
     // 글자로 언어를 알아보기(스크립트의 SCRIPT_OF 와 같다). 로마자 언어는 null — 글자로는 못 가른다.
     static readonly Regex HangulRe = new Regex("[ㄱ-ㆎ가-힣]");
@@ -287,8 +372,8 @@ static class MyLang
         if (Ko || string.IsNullOrEmpty(ko) || !HangulRe.IsMatch(ko)) return ko;
         lock (lk)
         {
-            string v;
-            if (tr.TryGetValue(ko, out v)) return v;
+            string v = FromTable(ko);
+            if (v != null || tr.TryGetValue(ko, out v)) return v;
             if (queued.Add(ko)) queue.Add(ko);
             if (!flushing)
             {
@@ -302,6 +387,7 @@ static class MyLang
     static void Flush()
     {
         Thread.Sleep(200); // 한꺼번에 묻는 글(메뉴 열댓 줄)을 모은다
+        RefreshTable(); // 처음 켰거나 언어를 막 바꿨으면 표부터 받는다
         while (true)
         {
             List<string> ask;
@@ -312,7 +398,9 @@ static class MyLang
                 ask = queue.GetRange(0, Math.Min(60, queue.Count));
                 queue.RemoveRange(0, ask.Count);
                 code = Code;
+                ask.RemoveAll(s => FromTable(s) != null); // 방금 받은 표에 있는 글은 구글에 묻지 않는다
             }
+            if (ask.Count == 0) continue;
             string[] got = null;
             try
             {
@@ -575,7 +663,11 @@ class LangBar : FloatForm
     public void RefreshText()
     {
         Relayout(); // 언어 수가 바뀌었을 수 있다(한국어를 넣고 내 언어를 뺀다)
-        tip.SetToolTip(this, MyLang.T("번역: 누르면 언어 칸이 펼쳐집니다. 언어를 고르면 LINE 에서 한국어를 쓰고 Enter 한 번에 그 언어로 바꿔 보냅니다.\n고른 칸을 다시 누르면 끕니다(한국어 그대로 보냄).\n+한: 바꾼 말 아래에 한국어 원문도 같이 보냅니다."));
+        tip.SetToolTip(this, MyLang.Ko
+            ? "번역: 누르면 언어 칸이 펼쳐집니다. 언어를 고르면 LINE 에서 한국어를 쓰고 Enter 한 번에 그 언어로 바꿔 보냅니다.\n고른 칸을 다시 누르면 끕니다(한국어 그대로 보냄).\n+한: 바꾼 말 아래에 한국어 원문도 같이 보냅니다."
+            : MyLang.T("번역: 누르면 언어 칸이 펼쳐집니다. 언어를 고르면 LINE 에서 내 언어로 쓰고 Enter 한 번에 그 언어로 바꿔 보냅니다.")
+                + "\n" + MyLang.T("고른 칸을 다시 누르면 끕니다.")
+                + "\n" + BothLabel + ": " + MyLang.T("바꾼 말 아래 원문도 같이 보내기"));
         Invalidate();
     }
 
@@ -1322,7 +1414,7 @@ static class App
             settingsFile = Path.Combine(dataDir, "settings.txt");
             if (Engine.FindNode() == null)
             {
-                MessageBox.Show("Node.js 가 없어 번역 엔진을 띄울 수 없습니다.\nhttps://nodejs.org 에서 LTS 를 설치한 뒤 다시 켜 주세요.", "번역 도우미");
+                MessageBox.Show("Node.js 가 없어 번역 엔진을 띄울 수 없습니다.\nhttps://nodejs.org 에서 LTS 를 설치한 뒤 다시 켜 주세요.\n\nNode.js was not found, so the translation engine cannot start.\nInstall the LTS version from https://nodejs.org and start this program again.", "번역 도우미 · Translation Helper");
                 return;
             }
             LoadSettings();
@@ -1350,15 +1442,14 @@ static class App
             LiveCaption.Start(engine);
             Updater.Start(dir, engine);
             if (updated) Show("번역 도우미", "새 판으로 바꿨습니다", false, 5000);
-            const string ready = "LINE 보내기·받기, 아무 프로그램 창에서 " + ScreenKorean.HotkeyName + " = 화면 번역";
-            if (fromLink) { Log.Write("크롬 '번역 도우미 켜기' 로 켜짐"); Show("번역 도우미를 켰습니다", ready, false, 6000); }
+            if (fromLink) { Log.Write("크롬 '번역 도우미 켜기' 로 켜짐"); Show("번역 도우미를 켰습니다", Ready, false, 6000); }
             EventWaitHandle ping = new EventWaitHandle(false, EventResetMode.AutoReset, PingName);
             new Thread(delegate ()
             {
                 while (ping.WaitOne())
                 {
                     Log.Write("크롬 '번역 도우미 켜기' — 이미 켜져 있음");
-                    Show("번역 도우미가 켜져 있습니다", ready, false, 6000);
+                    Show("번역 도우미가 켜져 있습니다", Ready, false, 6000);
                 }
             }) { IsBackground = true }.Start();
             EventWaitHandle quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, QuitName);
@@ -1386,6 +1477,9 @@ static class App
             engine.Stop();
         }
     }
+
+    // 켜졌다는 알림의 아랫줄. 화면 글 표의 열쇠에는 '=' 를 쓸 수 없어 다른 언어는 화살표로.
+    static string Ready { get { return "LINE 보내기·받기, 아무 프로그램 창에서 " + ScreenKorean.HotkeyName + (MyLang.Ko ? " = " : " → ") + "화면 번역"; } }
 
     // 크롬 '번역 도우미 켜기' 로 다시 불렸을 때 이미 켜진 판에 알리는 신호.
     static string PingName { get { return "Local\\th-korean-line-helper-ping-" + target; } }
@@ -1693,6 +1787,7 @@ static class App
                 bool lineFg = IsLineWindow(fg) && !Native.IsIconic(fg);
                 if (lineFg) lastLineWin = fg;
                 if (tick % 8 == 0 && MyLang.Poll()) OnMyLangChanged(); // 크롬에서 내 언어를 바꿨다(2초마다 본다)
+                if (tick % 240 == 60) ThreadPool.QueueUserWorkItem(delegate { MyLang.RefreshTable(); }); // 화면 글 표(1분마다 보고 때가 됐으면 받는다)
                 // 켜자마자, 또는 쓰던 LINE 창이 닫혔으면 LINE 의 주 창을 찾아 둔다(LINE 을 눌러 앞에 내지 않아도 읽게).
                 if (!lineFg && tick % 8 == 0 && (lastLineWin == IntPtr.Zero || !Native.IsWindowVisible(lastLineWin)))
                 {
@@ -2261,7 +2356,7 @@ static class App
             {
                 Log.Write("번역 실패 [" + text + "]: " + e.Message);
                 Native.MessageBeep(0x10);
-                Show("보내지 않았어요 — " + e.Message, text, true, 5000);
+                ShowText("보내지 않았어요 — " + e.Message, text, true, 5000);
                 return;
             }
             string outText = res[0];
@@ -2269,7 +2364,7 @@ static class App
             if (!SameFocus(win, el))
             {
                 Log.Write("창이 바뀌어 보내지 않음 [" + text + "]");
-                Show("창이 바뀌어서 보내지 않았어요", text + "\n→ " + outText, true, 6000);
+                ShowText("창이 바뀌어서 보내지 않았어요", text + "\n→ " + outText, true, 6000);
                 return;
             }
             // +한: 바꾼 말 아래 줄에 한국어 원문 — 상대에게도 같이 가고, LINE 화면에 둘 다 남는다.
@@ -2278,7 +2373,7 @@ static class App
             {
                 Log.Write("입력칸 바꾸기 실패 [" + text + "] → " + outText);
                 Native.MessageBeep(0x10);
-                Show("입력칸을 바꾸지 못해 보내지 않았어요", text + "\n→ " + outText, true, 6000);
+                ShowText("입력칸을 바꾸지 못해 보내지 않았어요", text + "\n→ " + outText, true, 6000);
                 return;
             }
             tPaste = sw.ElapsedMilliseconds;
@@ -2286,8 +2381,8 @@ static class App
             AddSent(text, outText);
             Log.Write("보냄 [" + text + "] → [" + outText + "] (" + res[1] + ")" + (Both ? " +한" : "")
                 + string.Format(" — 읽기 {0}ms, 번역 {1}ms, 붙여넣기 {2}ms", tRead, tMt - tRead, tPaste - tMt));
-            string head = text + "  (" + res[1] + ")";
-            Show(head, outText, false, 4000);
+            string head = MyLang.Ko ? text + "  (" + res[1] + ")" : text; // 어느 길로 옮겼는지(용어집·번역)는 한국어에서만
+            Pop(head, outText, false, 4000);
             if (!string.IsNullOrEmpty(outText))
             {
                 // 보낸 말을 다시 내 언어로 — 뜻이 맞게 갔는지 본다(메신저의 되옮김과 같다). 태국어만이 아니라 모든 언어.
@@ -2297,7 +2392,7 @@ static class App
                     try
                     {
                         string[] back = engine.Call("ko", "", outText, 8000);
-                        Show(head, outText + "\n↩ " + back[0], false, 6000);
+                        Pop(head, outText + "\n↩ " + back[0], false, 6000);
                     }
                     catch { }
                 });
@@ -2442,7 +2537,7 @@ static class App
             catch (Exception e)
             {
                 Log.Write("받은 말 번역 실패 [" + text + "]: " + e.Message);
-                ui.BeginInvoke((MethodInvoker)delegate { note.Pop("번역 실패 — " + e.Message, text.Trim(), at, false, true, 6000); });
+                ui.BeginInvoke((MethodInvoker)delegate { note.Pop(MyLang.T("번역 실패 — " + e.Message), text.Trim(), at, false, true, 6000); });
             }
         });
     }
@@ -2457,12 +2552,31 @@ static class App
         ui.BeginInvoke((MethodInvoker)delegate { bar.Busy = on; bar.Invalidate(); });
     }
 
-    // 보내기 알림은 막대 위에 띄운다.
-    public static void Show(string top, string main, bool error, int ms)
+    // 알림 글(우리가 쓴 한국어)을 내 언어로 띄운다. 처음 보는 글이면 옮겨질 때까지 잠깐(4초까지) 기다린다 —
+    // 전에는 처음 한 번은 한국어로 떴다.
+    public static void Show(string top, string main, bool error, int ms) { Say(top, main, true, error, ms); }
+    // 아랫줄이 사람이 쓴 말·바꾼 말이면 옮기지 않는다(한국어로 바꿔 보낸 말을 다시 내 언어로 바꿔 보여 주지 않게).
+    static void ShowText(string top, string text, bool error, int ms) { Say(top, text, false, error, ms); }
+
+    static void Say(string top, string main, bool ours, bool error, int ms)
     {
-        // 내 언어가 한국어가 아니면 알림 글도 옮긴다(사용자가 쓴 말은 한글이 없어 그대로 — MyLang.T 가 한글 있는 글만).
-        top = MyLang.T(top);
-        main = MyLang.T(main);
+        if (MyLang.Known(top) && (!ours || MyLang.Known(main)))
+        {
+            Pop(MyLang.T(top), ours ? MyLang.T(main) : main, error, ms);
+            return;
+        }
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            MyLang.T(top);
+            if (ours) MyLang.T(main);
+            for (int i = 0; i < 40 && !(MyLang.Known(top) && (!ours || MyLang.Known(main))); i++) Thread.Sleep(100);
+            Pop(MyLang.T(top), ours ? MyLang.T(main) : main, error, ms);
+        });
+    }
+
+    // 보내기 알림은 막대 위에 띄운다.
+    static void Pop(string top, string main, bool error, int ms)
+    {
         ui.BeginInvoke((MethodInvoker)delegate
         {
             Point at = bar.Visible ? new Point(bar.Right - 300, bar.Top) : Cursor.Position;

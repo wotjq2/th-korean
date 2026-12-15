@@ -1976,6 +1976,13 @@ async function handle(req) {
     await T.ensureGlossary();
     return { out: '', via: '' };
   }
+  // 화면 글 표(사람이 고른 메뉴·알림 글) → { 빈칸 없앤 한국어: 내 언어 }. 확장의 창·페이지와 같은 파일(ui-<언어>.txt).
+  if (req.op === 'uiTable') {
+    const to = req.lang || myLang();
+    const m = to === 'ko' || !T.langGlossaryMap ? null : await T.langGlossaryMap(`ui-${to}.txt`);
+    if (!m || !m.size) throw new Error(`화면 글 표 없음(${to})`);
+    return { out: JSON.stringify(Object.fromEntries(m)), via: String(m.size) };
+  }
   // 번역 도우미의 메뉴·알림 글(한국어) → 내 언어(MyLang.T). text = JSON 배열, 답도 같은 차례의 JSON 배열.
   if (req.op === 'ui') {
     const list = JSON.parse(req.text || '[]');

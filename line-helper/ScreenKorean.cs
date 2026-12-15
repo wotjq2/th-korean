@@ -252,7 +252,7 @@ static class ScreenKorean
         targetPid = Pid(win);
         target = win;
         HideOverlay();
-        App.Show("화면 번역", "이 창 글자를 한국어로 바꾸는 중… (" + HotkeyName + " 한 번 더 = 끄기)", false, 3000);
+        App.Show("화면 번역", MyLang.Ko ? "이 창 글자를 한국어로 바꾸는 중… (" + HotkeyName + " 한 번 더 = 끄기)" : "이 창 글자를 번역으로 바꾸는 중… (" + HotkeyName + ": 끄기)", false, 3000);
         App.RefreshTray();
         Log.Write("화면 번역 켬: " + Title(win));
     }

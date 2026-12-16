@@ -1,0 +1,55 @@
+Ücretsiz · 31 dil
+Yabancı diller artık sizin dilinizde
+Chrome'a ekleyin
+Chrome'unuzun diliyle başlar
+Video, sohbet veya mağaza açmanız yeterli
+Dili değiştirmek için: uzantı simgesi 🧩 → {N} → “{ML}”
+Videolar
+Sohbet
+Alışveriş
+Programlar
+Yabancı videolara kendi dilinizde altyazı
+YouTube, TikTok veya Youku'yu açın
+Videoyu oynatın
+Altyazılar kendiliğinden çıkar
+Video başlarken altyazıların hazırlanması yaklaşık 2 saniye sürer. Kısa bir duraklama normaldir.
+Hazırlanıyor · yaklaşık 2 sn
+Sonra konuşmayla aynı anda
+Bugün ne yesek?
+Yabancılarla kendi dilinizde sohbet edin
+messenger.com'u açın
+Gelen mesajın altında anlamı görünür
+Kendi dilinizde yazıp Enter'a basın, karşı tarafın dilinde gider
+Windows için LINE'da da çalışır ({TH} ile)
+Merhaba! Yarın boş musun?
+Evet! Birlikte öğle yemeği yiyelim.
+Yarın görüşürüz!
+Yabancı sitelerde kendi dilinizde arayın
+Shopee, Lazada veya yabancı bir site açın
+Kendi dilinizde yazıp Enter'a basın, yazı sitenin diline çevrilir
+Aramak için tekrar Enter'a basın
+Shopee (11 ülke) ve Lazada'da (6 ülke) ürün adları da kendi dilinizde görünür
+kablosuz kulaklık
+Gürültü önleyici kulaklık
+Su geçirmez spor kulaklık
+Mikrofonlu kulaklık
+Windows programları da kendi dilinizde
+Uzantı simgesine tıklayın → “{GT}”
+Yabancı dildeki bir programı açın
+Ctrl + Alt + K tuşlarına basın
+Asıl yazıya dönmek için tekrar basın · Yalnızca Windows, ücretsiz
+Dosya
+Düzen
+Görünüm
+Yardım
+Kapatmadan önce kaydedilsin mi?
+Kaydet
+İptal
+Nasıl başlanır
+Nasıl kullanılır
+Görüntüye gömülü altyazılar da okunup çevrilir ({TH} gerekir). Bu videolar, asıl altyazı ile çeviri aynı anda görünsün diye yaklaşık 2 saniye gecikmeli oynatılır.
+YouTube videosunda altyazı yoksa bilgisayarınız sesi dinleyip altyazı oluşturabilir. Çeviriyi sesli de okuyabilir. İkisi de ücretsizdir ve yalnızca bir kez indirilir (her biri yaklaşık 1 GB).
+{TH} ayrı kurulan bir Windows programıdır ve zorunlu değildir. O olmadan da diğer her şey çalışır.
+Gizlilik
+Geliştiricinin sunucusu yoktur ve kullanıcı bilgisi toplamaz. Google Çeviri'ye yalnızca çevrilecek metin gönderilir.
+Desteklenen diller

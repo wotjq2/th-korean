@@ -1,0 +1,55 @@
+Free · 31 languages
+Foreign languages, shown in yours
+Add it to Chrome
+It starts in your Chrome language
+Just open a video, chat or shop
+To change the language: extensions icon 🧩 → {N} → “{ML}”
+Videos
+Chat
+Shopping
+Programs
+Subtitles in your language on foreign videos
+Open YouTube, TikTok or Youku
+Play the video
+Subtitles appear by themselves
+When a video starts, subtitles need about 2 seconds to get ready. A short pause is normal.
+Getting ready · about 2 s
+Then in time with the speech
+What shall we eat today?
+Chat with people abroad in your own language
+Open messenger.com
+The meaning appears under each message
+Write in your language and press Enter: it is sent in theirs
+LINE for Windows works too (with the {TH})
+Hi! Are you free tomorrow?
+Yes! Let's have lunch together.
+See you tomorrow!
+Search foreign sites in your language
+Open Shopee, Lazada or any foreign site
+Type in your language and press Enter: it changes to the site's language
+Press Enter again to search
+On Shopee (11 countries) and Lazada (6), product names are in your language too
+wireless earphones
+Noise-cancelling earphones
+Waterproof sports earphones
+Earphones with a microphone
+Windows programs in your language, too
+Click the extension icon → “{GT}”
+Open a program in a foreign language
+Press Ctrl + Alt + K
+Press again for the original text · Windows only, free
+File
+Edit
+View
+Help
+Save before closing?
+Save
+Cancel
+How to start
+How to use
+Subtitles burned into the picture are read and translated too (needs the {TH}). These videos play about 2 seconds late so that the original and the translation appear at the same moment.
+If a YouTube video has no subtitles, your computer can listen and make them. It can also read the translation aloud. Both are free and need one download (about 1 GB each).
+The {TH} is an optional, separate Windows program. Everything else works without it.
+Privacy
+The developer runs no server and collects no user data. Only the text to translate is sent to Google Translate.
+Supported languages

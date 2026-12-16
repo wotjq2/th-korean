@@ -21,7 +21,9 @@ const ICONS = path.join(__dirname, 'icons');
 
 // 2026-11-23 사용자: '통합 번역' → '멀티 번역기'(여러 언어 번역기로 보이게). 웹스토어 상품은 그대로(같은 id).
 const NAME = '멀티 번역기';
-// 1.36.4: 확장 이름·설명을 크롬 화면 언어마다(locales.json → _locales). 기본은 한국어(웹스토어 기본 등록 언어).
+// 1.36.4: 확장 이름·설명을 크롬 화면 언어마다(locales.json → _locales). 1.39.2: 기본은 영어 — 한국어였을 때는 우리 말 목록에
+// 없는 나라(네덜란드·우크라이나·크메르·라오·미얀마·우르두 …) 사람에게 스토어가 한국어 이름과 설명을 보여 줬다.
+const DEFAULT_LOCALE = 'en';
 // 예전 설명은 '한국어로' 만 말해 다른 나라 사람에게는 자기 것이 아닌 확장처럼 보였다.
 const LOCALES_FILE = path.join(__dirname, 'locales.json');
 // 웹스토어가 받는 언어(크롬 _locales 이름). 여기 없는 이름은 크롬이 조용히 버리거나 스토어가 거부할 수 있다.
@@ -364,7 +366,7 @@ async function main() {
     name: '__MSG_appName__',
     version: h.version,
     description: '__MSG_appDesc__',
-    default_locale: 'ko',
+    default_locale: DEFAULT_LOCALE,
     ...(STORE || TEST_OUT ? {} : { key: DEV_KEY }),
     icons,
     action: { default_title: '__MSG_appName__', default_popup: 'popup.html', default_icon: icons },

@@ -14,7 +14,7 @@
   #ver { color: var(--sub); font-size: 12px; }
   #menu { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; }
   #menu .empty { color: var(--sub); }
-  button { font: inherit; color: inherit; background: var(--btn); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; text-align: left; cursor: pointer; }
+  button { font: inherit; color: inherit; background: var(--btn); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; text-align: start; cursor: pointer; }
   button:hover { border-color: var(--accent); }
   details { border-top: 1px solid var(--line); padding: 8px 14px 12px; }
   summary { cursor: pointer; color: var(--sub); }
@@ -34,12 +34,12 @@
   #local .item .on { color: #16a34a; font-size: 12px; align-self: center; flex: 1; }
   #local .item progress { width: 100%; height: 6px; margin-top: 5px; accent-color: var(--accent); }
   #helper { border-top: 1px solid var(--line); padding: 10px 14px 12px; }
-  .hrow { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .hrow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
   .hrow small { color: var(--sub); }
   #hstate { font-weight: 600; }
   #hstate.on { color: #16a34a; }
   #hstate.off { color: var(--sub); }
-  #hstate.bad { color: #dc2626; font-weight: 400; font-size: 12px; text-align: right; max-width: 170px; }
+  #hstate.bad { color: #dc2626; font-weight: 400; font-size: 12px; text-align: end; max-width: 170px; }
   #helper label { display: flex; gap: 6px; align-items: center; margin-top: 8px; color: var(--sub); cursor: pointer; }
   button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
   #hsetup { margin-top: 8px; color: var(--sub); font-size: 12px; }

@@ -1,0 +1,55 @@
+Gratis · 31 bahasa
+Bahasa asing tampil dalam bahasa Anda
+Tambahkan ke Chrome
+Langsung memakai bahasa Chrome Anda
+Buka saja video, obrolan, atau toko
+Mengganti bahasa: ikon ekstensi 🧩 → {N} → “{ML}”
+Video
+Obrolan
+Belanja
+Program
+Video asing dengan subtitle bahasa Anda
+Buka YouTube, TikTok, atau Youku
+Putar videonya
+Subtitle muncul otomatis
+Saat video dimulai, subtitle perlu sekitar 2 detik untuk disiapkan. Jeda sebentar itu normal.
+Menyiapkan · sekitar 2 detik
+Lalu pas dengan ucapan
+Hari ini kita makan apa, ya?
+Mengobrol dengan teman asing dalam bahasa Anda
+Buka messenger.com
+Artinya muncul di bawah pesan yang masuk
+Tulis dalam bahasa Anda lalu tekan Enter, pesan terkirim dalam bahasa mereka
+Bisa juga untuk LINE di Windows (dengan {TH})
+Hai! Besok kamu ada waktu?
+Ada! Ayo makan siang bareng.
+Sampai besok!
+Cari di situs asing dengan bahasa Anda
+Buka Shopee, Lazada, atau situs asing
+Ketik dalam bahasa Anda lalu tekan Enter, teksnya berubah ke bahasa situs itu
+Tekan Enter sekali lagi untuk mencari
+Di Shopee (11 negara) dan Lazada (6 negara), nama produk juga tampil dalam bahasa Anda
+earphone nirkabel
+Earphone peredam bising
+Earphone olahraga tahan air
+Earphone dengan mikrofon
+Program Windows juga dalam bahasa Anda
+Klik ikon ekstensi → “{GT}”
+Buka program berbahasa asing
+Tekan Ctrl + Alt + K
+Tekan lagi untuk kembali ke teks asli · Khusus Windows, gratis
+File
+Edit
+Tampilan
+Bantuan
+Simpan sebelum ditutup?
+Simpan
+Batal
+Cara memulai
+Cara memakai
+Subtitle yang menyatu dengan gambar juga dibaca dan diterjemahkan (perlu {TH}). Video seperti ini diputar sekitar 2 detik lebih lambat agar subtitle asli dan terjemahannya muncul bersamaan.
+Jika video YouTube tidak punya subtitle, komputer Anda bisa mendengarkan dan membuatnya. Terjemahannya juga bisa dibacakan. Keduanya gratis dan cukup diunduh sekali (masing-masing sekitar 1 GB).
+{TH} adalah program Windows terpisah yang opsional. Tanpa program ini, semua fitur lain tetap bisa dipakai.
+Privasi
+Pengembang tidak menjalankan server dan tidak mengumpulkan data pengguna. Hanya teks yang akan diterjemahkan yang dikirim ke Google Terjemahan.
+Bahasa yang didukung

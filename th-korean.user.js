@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.39.1
+// @version      1.39.2
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -231,13 +231,15 @@
   // 받는다(사본·1시간). 확장 창(popup.js)도 같은 사본(langGlossary:ui-…)을 쓴다.
   let uiTable = null;
   let uiTableAsked = false;
+  let uiTableWait = null; // 표를 받는 중 — 구글에 묻기 전에 잠깐 기다린다(uiFlush)
   function uiTableLoad() {
     if (uiTableAsked || MY_KO) return;
     uiTableAsked = true;
+    const my = MY;
     try {
-      langGlossaryMap(`ui-${MY}.txt`)
+      uiTableWait = langGlossaryMap(`ui-${MY}.txt`)
         .then((m) => {
-          if (!m || !m.size) return;
+          if (!m || !m.size || my !== MY) return; // 받는 사이에 내 언어를 바꿨다
           uiTable = m;
           // 구글로 옮겨 둔 사본도 표 값으로 — 다음 페이지부터는 처음부터 표 값이 보인다
           const tr = uiLoad();
@@ -263,18 +265,38 @@
     }
     return uiTr;
   }
+  // 표에서 찾기: 글자 그대로 → 숫자를 {n} 으로 바꾼 꼴('120문장' → '{n}문장=sentences: {n}'). 표는 첫 '=' 에서 갈리므로
+  // '=' 가 든 글은 열쇠에 '＝' 로 적는다. (1.39.2 — 예전에는 숫자가 바뀔 때마다 구글에 새로 물었다)
+  const UI_NUM = /\d+(?:\.\d+)?/g;
+  function uiLook(run) {
+    if (!uiTable) return null;
+    const get = (s) => uiTable.get(squash(s).replace(/=/g, '＝'));
+    const whole = get(run);
+    if (whole) return whole;
+    const nums = run.match(UI_NUM);
+    const t = nums && get(run.replace(UI_NUM, '{n}'));
+    return t && t.split('{n}').length === nums.length + 1 ? t.replace(/\{n\}/g, () => nums.shift()) : null;
+  }
+  // 조각 하나 → 옮긴 글, 아직 모르면 줄에 세우고 null. ' · ' 로 이은 글(영상 창의 상태 줄)은 토막마다 따로 찾는다.
+  function uiOne(run, tr) {
+    const t = uiLook(run);
+    if (t) return t;
+    if (run.includes(' · ')) {
+      const out = run.split(' · ').map((p) => (HANGUL.test(p) ? uiOne(p, tr) : p));
+      return out.includes(null) ? null : out.join(' · ');
+    }
+    if (tr[run] != null) return tr[run];
+    uiQueue.add(run);
+    return null;
+  }
   // 조각을 옮긴 글로. 모르는 조각은 줄에 세우고 null.
   function uiReplace(text) {
     const tr = uiLoad();
     let missing = false;
     const out = text.replace(UI_RUN, (run) => {
-      const t = uiTable && uiTable.get(squash(run));
-      if (t) return t;
-      const v = tr[run];
-      if (v != null) return v;
-      uiQueue.add(run);
-      missing = true;
-      return run;
+      const t = uiOne(run, tr);
+      if (t == null) missing = true;
+      return t == null ? run : t;
     });
     return missing ? null : out;
   }
@@ -328,6 +350,12 @@
   }
   async function uiFlush() {
     uiTimer = 0;
+    // 맨 처음 깐 사람의 첫 페이지: 표보다 먼저 구글에 물어, 짧은 낱말이 엉뚱한 뜻으로 보이고 그대로 남았다(1.39.2)
+    if (uiTableWait) {
+      await Promise.race([uiTableWait, new Promise((r) => setTimeout(r, 2500))]);
+      uiTableWait = null;
+      for (const r of uiQueue) if (uiLook(r)) uiQueue.delete(r);
+    }
     const runs = [...uiQueue].slice(0, 80);
     runs.forEach((r) => uiQueue.delete(r));
     if (runs.length) {
@@ -383,6 +411,8 @@
       childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: UI_ATTRS,
     });
   }
+  // '한' 단추의 설명 — 쇼핑몰이 아니면 사이트 주소를 넣지 않는다(주소마다 새로 옮겨야 해서 표의 글을 못 썼다).
+  const fabTitle = () => `${APP_NAME} 설정${SITE === UNKNOWN_SITE ? '' : ` (${SITE.label})`} — 끌어서 옮길 수 있습니다`;
   let uiStarted = false;
   function uiEnsure() {
     if (uiStarted || MY_KO || typeof document === 'undefined' || !document.documentElement || typeof document.createTreeWalker !== 'function') return;
@@ -411,6 +441,9 @@
     MY2 = v.split('-')[0].toLowerCase();
     MY_SCRIPT = SCRIPT_OF[MY2] || null;
     uiTr = null;
+    uiTable = null; // 새 언어의 표를 다시 받는다 — 안 비우면 새로 고칠 때까지 옛 언어 글이 나왔다(1.39.2)
+    uiTableAsked = false;
+    uiTableWait = null;
     uiQueue.clear();
     uiWaiting.clear();
     try {
@@ -425,7 +458,7 @@
     const fab = document.getElementById('lzk-fab');
     if (fab) {
       fab.textContent = MY_KO ? '한' : MY2.toUpperCase();
-      fab.title = `${APP_NAME} 설정 (${SITE.label}) — 끌어서 옮길 수 있습니다`;
+      fab.title = fabTitle();
     }
     if (document.getElementById('lzk-langbar')) {
       document.getElementById('lzk-langbar').remove();
@@ -455,6 +488,8 @@
       }
       dubTranslate(dub);
     }
+    dubPanel?.remove(); // 열린 영상 창도 옛 언어 글이다 — 다시 열면 새 언어로
+    dubPanel = null;
   }
 
   const FREE_ENDPOINT = 'https://translate.googleapis.com/translate_a/single';
@@ -3867,8 +3902,10 @@
       font-size: .92em; opacity: .85; white-space: pre-wrap;
     }
     .lzk-msgsrc { margin-top: 2px; font-size: .8em; opacity: .6; white-space: pre-wrap; }
+    /* 옮긴 글의 방향은 그 글을 따른다(1.39.2) — 아랍어·히브리어·우르두어 자막의 마침표·느낌표가 문장 앞쪽에 붙어 보였다 */
+    .lzk-dubsub, .lzk-msgko, .lzk-msgsrc, #lzk-selpop .lzk-src, #lzk-selpop .lzk-ko { unicode-bidi: plaintext; }
     .lzk-msgbad {
-      display: none; margin-left: 6px; padding: 0; border: none; background: none; cursor: pointer;
+      display: none; margin-inline-start: 6px; padding: 0; border: none; background: none; cursor: pointer;
       color: inherit; opacity: .7; font: inherit; font-size: .8em; text-decoration: underline; vertical-align: baseline;
     }
     .lzk-msgko:hover .lzk-msgbad, .lzk-msgbad:focus { display: inline; }
@@ -3888,8 +3925,8 @@
     #lzk-selpop .lzk-ko { font-size: 14px; font-weight: 600; word-break: break-word; }
     #lzk-selpop .lzk-via { color: #888; font-size: 11px; margin-top: 9px; }
     #lzk-selpop .lzk-close {
-      float: right; border: none; background: none; cursor: pointer;
-      font-size: 17px; color: #888; line-height: 1; padding: 0 0 0 8px;
+      float: inline-end; border: none; background: none; cursor: pointer;
+      font-size: 17px; color: #888; line-height: 1; padding-block: 0; padding-inline: 8px 0;
     }
     #lzk-selpop .lzk-bad {
       margin-top: 8px; padding: 0; border: none; background: none; cursor: pointer;
@@ -3935,7 +3972,7 @@
     #lzk-dubchip:hover { background: #1a22a0; }
     .lzk-dubpanel {
       position: fixed; z-index: 2147483003; width: 270px; box-sizing: border-box; padding: 12px 14px 14px;
-      background: #fff; color: #111; border: 1px solid #d8d8e0; border-radius: 10px; text-align: left;
+      background: #fff; color: #111; border: 1px solid #d8d8e0; border-radius: 10px; text-align: start;
       font: 400 13px/1.5 system-ui, sans-serif; box-shadow: 0 8px 28px rgba(0,0,0,.3);
     }
     .lzk-dubpanel .lzk-dub-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
@@ -3954,7 +3991,7 @@
     .lzk-dubpanel label { display: block; margin-top: 11px; color: #111; font-size: 12px; font-weight: 600; }
     .lzk-dubpanel input[type=range] { display: block; width: 100%; margin: 5px 0 0; }
     .lzk-dubpanel .lzk-dub-check { display: flex; gap: 6px; align-items: center; font-weight: 500; }
-    .lzk-dubpanel .lzk-dub-voicebox { margin: 0 0 4px 22px; }
+    .lzk-dubpanel .lzk-dub-voicebox { margin-block: 0 4px; margin-inline: 22px 0; }
     .lzk-dubpanel .lzk-dub-voicebox[hidden] { display: none; }
     #lzk-panel .lzk-dub-local > div { margin: 6px 0 8px; font-size: 12px; }
     #lzk-panel .lzk-dub-local > div > div { color: #555; margin: 1px 0 6px; }
@@ -3978,6 +4015,11 @@
   // translate="no" 와 notranslate 클래스로 번역 대상에서 제외시킨다.
   // translate="no" 는 HTML 표준, notranslate 는 구글 번역, skiptranslate 는
   // 구글 번역 위젯이 쓰는 표시다. 어느 경로로 번역기가 붙어도 걸리도록 셋 다 단다.
+  // 우리 창의 글 방향(1.39.2) — 내 언어가 아랍어·히브리어·우르두어면 오른쪽에서 왼쪽으로. 쇼핑몰·영상 쪽 방향을 물려받지 않는다.
+  const uiDir = (el) => {
+    el.dir = /^(ar|he|ur)$/.test(MY2) ? 'rtl' : 'ltr';
+    return el;
+  };
   function markNoTranslate(el) {
     el.setAttribute('translate', 'no');
     el.classList.add('notranslate', 'skiptranslate', 'lzk-skip');
@@ -4215,7 +4257,7 @@
     if (!el) {
       el = document.createElement('div');
       el.id = 'lzk-toast';
-      markNoTranslate(el);
+      uiDir(markNoTranslate(el));
       document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -4277,7 +4319,7 @@
     if (old) old.remove();
     const pop = document.createElement('div');
     pop.id = 'lzk-selpop';
-    markNoTranslate(pop);
+    uiDir(markNoTranslate(pop));
     pop.innerHTML =
       '<button class="lzk-close" type="button" title="닫기">&times;</button>' +
       '<div class="lzk-src"></div><div class="lzk-ko"></div><div class="lzk-via"></div>' +
@@ -5200,6 +5242,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+    ctx.direction = /^(ar|he|ur)$/.test(MY2) ? 'rtl' : 'ltr';
     const outlined = (it, text, x, y, size, maxW) => {
       // 바탕색 테두리: 칸 둘레가 사진이라 바탕색이 고르지 않아도 글씨가 또렷하다.
       ctx.strokeStyle = `rgb(${it.bg.join(',')})`;
@@ -5958,7 +6001,7 @@
 
     const panel = document.createElement('div');
     panel.id = 'lzk-panel';
-    markNoTranslate(panel);
+    uiDir(markNoTranslate(panel));
     panel.innerHTML = `
       <h3>${APP_NAME} 설정 <span id="lzk-site-label" style="font-weight:400;opacity:.6"></span></h3>
 
@@ -5983,7 +6026,7 @@
       <details id="lzk-gh-setup">
         <summary>GitHub 연결 <span id="lzk-gh-state" style="font-weight:400"></span></summary>
         <div class="lzk-hint">용어집을 저장하려면 PC마다 처음 한 번 필요합니다. 한 번 만든 토큰을 모든 PC에 똑같이 넣어도 됩니다.</div>
-        <ol class="lzk-hint" style="padding-left:18px;margin:6px 0">
+        <ol class="lzk-hint" style="padding-inline-start:18px;margin:6px 0">
           <li><b>토큰 만들기</b>를 누르면 GitHub 화면이 열립니다</li>
           <li>Expiration: 길게 (고를 수 있으면 No expiration)</li>
           <li>Repository access: <b>Only select repositories → th-korean-glossary</b> (이것만)</li>
@@ -6168,7 +6211,7 @@
       $('#lzk-gl-status').textContent = `${langName(l)} 용어집: 받는 중…`;
       const m = await langGlossaryMap(glossaryFileOf(l)).catch(() => null);
       if (glPick() !== l) return;
-      $('#lzk-gl-status').textContent = m ? `현재 ${langName(l)} 용어집: ${m.size}개` : `${langName(l)} 용어집을 받지 못했습니다(저장은 됩니다).`;
+      $('#lzk-gl-status').textContent = m ? `${langName(l)} 용어집 · ${m.size}개` : `${langName(l)} 용어집을 받지 못했습니다(저장은 됩니다).`;
     };
     glSel.addEventListener('change', () => {
       GM_setValue('glLang', glSel.value);
@@ -6471,7 +6514,7 @@
     fab.type = 'button';
     // 한국어가 아니면 '한' 대신 내 언어 코드(EN·TH …) — '한' 을 옮기면 엉뚱한 글자가 된다.
     fab.textContent = MY_KO ? '한' : MY2.toUpperCase();
-    fab.title = `${APP_NAME} 설정 (${SITE.label}) — 끌어서 옮길 수 있습니다`;
+    fab.title = fabTitle();
     if (MESSENGER) fab.toggleAttribute('data-high', true); // 메신저는 오른쪽 아래에 보내기 단추가 있다
     fab.addEventListener('click', togglePanel);
     fabDraggable(fab, false);
@@ -9672,7 +9715,8 @@
   function dubTrackCues(d) {
     const tracks = [...(d.video.textTracks || [])].filter((t) => t.kind === 'subtitles' || t.kind === 'captions');
     if (!tracks.length) {
-      d.status = '이 영상에는 자막이 없습니다. 자막 없는 영상(음성 인식)은 아직 못 합니다.';
+      // 뒷말은 듣기(1.39.0)가 생기며 옛말이 됐다 — 화면 글 표의 열쇠라 다른 언어에는 그대로 둔다(옮긴 값은 앞말뿐)
+      d.status = MY_KO ? '이 영상에는 자막이 없습니다.' : '이 영상에는 자막이 없습니다. 자막 없는 영상(음성 인식)은 아직 못 합니다.';
       return null;
     }
     // 내 언어 자막이 있으면 그것(한국어 사용자면 한국어 — 예전 그대로)
@@ -10831,8 +10875,9 @@
       st.textContent = YOUTUBE ? '꺼짐 — 자막을 미리 받아 한국어로 옮겨 보여 줍니다' : '꺼짐 — 켜 두면 다음 영상으로 넘겨도 계속 한국어 자막';
     else if (hsHere) {
       const late = hs.vd && typeof hs.vd === 'object' ? ` · 영상을 ${Math.round(hs.vd.D / 100) / 10}초 늦춰 자막 시각을 맞춤` : '';
-      const said = !dubCfg.voiceOn || !nvUse() ? '' : nvState !== 'ready' ? ` · 새 목소리 준비 중${nvPct ? ` ${nvPct}%` : ''}` : hs.spoken ? ` · 읽음 ${hs.spoken}, 건너뜀 ${hs.skipped || 0}` : '';
-      st.textContent = `화면에 박힌 ${hsLangName(hs.last)} 자막을 읽어 옮기는 중 · ${hs.lines}줄${late} (번역 도우미)${said}`.replace('  ', ' ');
+      const said = !dubCfg.voiceOn || !nvUse() ? '' : nvState !== 'ready' ? ` · 새 목소리 준비 중${nvPct ? ` ${nvPct}%` : ''}` : hs.spoken ? ` · 읽음 ${hs.spoken}개 · 건너뜀 ${hs.skipped || 0}개` : '';
+      const name = hsLangName(hs.last);
+      st.textContent = `화면에 박힌 자막을 읽어 옮기는 중${name ? ` · ${name}` : ''} · ${hs.lines}줄${late} · 번역 도우미${said}`;
     }
     else if (!mine || dub.failed) st.textContent = `${mine ? `${dub.status} ` : liveHere ? '자막 파일이 없는 영상 · ' : '켜짐 · '}${liveNote()}`;
     else if (!dub.sentences.length) st.textContent = dub.status;
@@ -10844,11 +10889,11 @@
       const waiting = dub.translating || dub.sentences.some((s) => !s.ko && !s.tried);
       const mode = dubCfg.voiceOn ? '자막 + 목소리' : '한국어 자막';
       // 목소리로 읽은 문장과 너무 밀려 건너뛴 문장 — 건너뜀이 많으면 '최대 빠르기' 를 올리면 된다.
-      const said = dubCfg.voiceOn && nvUse() && nvState !== 'ready' ? ` · 새 목소리 준비 중${nvPct ? ` ${nvPct}%` : ''}` : dubCfg.voiceOn && dub.spoken ? ` · 읽음 ${dub.spoken}, 건너뜀 ${dub.skipped || 0}` : '';
-      st.textContent = dub.ear ? `소리를 직접 듣고 옮기는 중 · ${lang} ${n}문장${dub.auto ? ' · 자동' : ''}${said}` :
+      const said = dubCfg.voiceOn && nvUse() && nvState !== 'ready' ? ` · 새 목소리 준비 중${nvPct ? ` ${nvPct}%` : ''}` : dubCfg.voiceOn && dub.spoken ? ` · 읽음 ${dub.spoken}개 · 건너뜀 ${dub.skipped || 0}개` : '';
+      st.textContent = dub.ear ? `소리를 직접 듣고 옮기는 중 · ${lang} · ${n}문장${dub.auto ? ' · 자동' : ''}${said}` :
         waiting && done < n
           ? `${lang} → 한국어 번역 중 ${done}/${n}`
-          : `${mode} · ${lang} ${n}문장` + (done < n ? ` (못 옮긴 ${n - done})` : '') + (dub.auto ? ' · 자동' : '') + said;
+          : `${mode} · ${lang} · ${n}문장` + (done < n ? ` · 못 옮김 ${n - done}문장` : '') + (dub.auto ? ' · 자동' : '') + said;
     }
   }
 
@@ -10916,7 +10961,7 @@
       const [, note, btn] = row.children;
       say(note, i.ready ? (p === 'ear' ? '준비 끝 — 이 페이지를 새로고침하면 시작합니다' : '준비 끝') : i.getting ? `받는 중 ${pct}%` : LOCAL_FAIL[i.fail] || hint);
       btn.hidden = i.ready;
-      say(btn, i.getting ? '멈추기' : pct > 0 ? `이어받기 (${pct}%)` : `무료로 내려받기 (${(i.total / 1e9).toFixed(1)} GB)`);
+      say(btn, i.getting ? '멈추기' : pct > 0 ? `이어받기 (${pct}%)` : `무료로 내려받기 (${(i.total / 1e9).toFixed(1)}\u200E GB)`);
     }
     clearTimeout(box.lzkTimer);
     if (box.querySelector('[data-st="get"]')) box.lzkTimer = setTimeout(() => box.isConnected && localLoad().then(() => localPaint(box)), 1000);
@@ -10929,7 +10974,7 @@
       if (text) e.textContent = text;
       return e;
     };
-    const p = markNoTranslate(el('div', 'lzk-dubpanel'));
+    const p = uiDir(markNoTranslate(el('div', 'lzk-dubpanel')));
     p.lzkVideo = video;
     const head = el('div', 'lzk-dub-head');
     const close = el('button', 'lzk-dub-x', '×');

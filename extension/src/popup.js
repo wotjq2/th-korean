@@ -21,6 +21,8 @@ const MY_LANGS = [
   'ko', 'th', 'en', 'zh-CN', 'zh-TW', 'ja', 'vi', 'id', 'ms', 'tl', 'km', 'lo', 'my', 'hi', 'bn', 'ur', 'ar',
   'he', 'tr', 'ru', 'mn', 'de', 'fr', 'es', 'pt', 'it', 'pl', 'ta', 'te', 'mr', 'yue',
 ];
+// 크롬에 이름표가 없는 다섯 언어의 '그 언어로 쓴 이름'(1.39.2 — 예전에는 영어 이름만 보여 정작 그 나라 사람이 찾기 어려웠다)
+const OWN_NAME = { mn: 'Монгол', yue: '粵語', lo: 'ລາວ', km: 'ខ្មែរ', my: 'မြန်မာ' };
 const langNameIn = (code, inLang) => {
   try {
     return new Intl.DisplayNames([inLang], { type: 'language' }).of(code) || code;
@@ -34,15 +36,14 @@ const myLangReady = chrome.storage.local.get('gm:myLang').then((v) => {
   const cur = v['gm:myLang'];
   MY = typeof cur === 'string' && MY_LANGS.includes(cur) ? cur : 'ko';
   document.documentElement.lang = MY;
+  document.documentElement.dir = /^(ar|he|ur)$/.test(MY) ? 'rtl' : 'ltr'; // 오른쪽에서 왼쪽으로 쓰는 언어(1.39.2)
   const sel = $('#lang');
   for (const code of MY_LANGS) {
     const o = document.createElement('option');
     o.value = code;
-    let own = langNameIn(code, code); // 그 언어로 쓴 이름(한국어, English, ไทย …)
-    // 크롬에 그 언어 이름 자료가 없으면 화면 언어(한국어)로 나온다 — 그럴 때는 영어 이름.
-    if (code !== 'ko' && own === langNameIn(code, 'ko')) own = langNameIn(code, 'en');
+    const own = OWN_NAME[code] || langNameIn(code, code); // 그 언어로 쓴 이름(한국어, English, ไทย …)
     const here = langNameIn(code, MY); // 지금 내 언어로 쓴 이름
-    o.textContent = own === here ? own : `${own} — ${here}`;
+    o.textContent = own === here || code === MY ? own : `${own} — ${here}`;
     sel.appendChild(o);
   }
   sel.value = MY;
@@ -159,10 +160,22 @@ async function uiTableLoad() {
   if (m.size) uiTable = m;
 }
 
+// 스크립트 uiLook 과 같다: 글자 그대로 → 숫자를 {n} 으로 바꾼 꼴. '=' 가 든 글은 표에 '＝' 로 적혀 있다(1.39.2).
+const UI_NUM = /\d+(?:\.\d+)?/g;
+function uiLook(run) {
+  if (!uiTable) return null;
+  const get = (s) => uiTable.get(squashUi(s).replace(/=/g, '＝'));
+  const whole = get(run);
+  if (whole) return whole;
+  const nums = run.match(UI_NUM);
+  const t = nums && get(run.replace(UI_NUM, '{n}'));
+  return t && t.split('{n}').length === nums.length + 1 ? t.replace(/\{n\}/g, () => nums.shift()) : null;
+}
+
 function uiReplace(text) {
   let missing = false;
   const out = text.replace(UI_RUN, (run) => {
-    const t = uiTable && uiTable.get(squashUi(run));
+    const t = uiLook(run);
     if (t) return t;
     if (uiTr[run] != null) return uiTr[run];
     uiQueue.add(run);
@@ -327,7 +340,7 @@ function localShow(info) {
       const r = row();
       if (st === 'ok') add('span', '준비 끝', 'on', r);
       else if (st === 'bad') btn(r, '다시 해 보기', 'again', 'main');
-      else if (i.can) btn(r, i.have ? `이어받기 (${pct}%)` : `내려받기 (${(i.total / 1e9).toFixed(1)} GB)`, 'get', 'main');
+      else if (i.can) btn(r, i.have ? `이어받기 (${pct}%)` : `내려받기 (${(i.total / 1e9).toFixed(1)}\u200E GB)`, 'get', 'main');
       if (i.have) btn(r, '지우기', 'del');
     }
   }

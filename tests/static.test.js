@@ -97,3 +97,24 @@ test('확장 이름·설명 언어별 글이 웹스토어 한도 안이다', () 
     assert.match(all[l].desc, /30|৩০/, l);
   }
 });
+
+// 1.39.2: 크롬이 그 언어의 이름·설명을 못 찾으면 쓰는 기본 — 한국어였을 때는 네덜란드·우크라이나·미얀마 등에 한국어가 보였다
+test('확장의 기본 언어는 영어다(우리 말 목록에 없는 나라에 한국어가 보이지 않게)', () => {
+  const b = fs.readFileSync(p('extension/build.js'), 'utf8');
+  assert.match(b, /const DEFAULT_LOCALE = 'en';/);
+  assert.match(b, /default_locale: DEFAULT_LOCALE,/);
+});
+
+// 스토어 사진·설명의 글(extension/store-texts) — 언어마다 줄 수가 같고, 처음 2초쯤 준비한다는 말이 모두 있다
+test('스토어 사진 글: 확장 이름이 있는 언어마다 한 벌, 줄 수가 같다', () => {
+  const dir = p('extension/store-texts');
+  const { KEYS } = require(p('extension/make-store-images.js'));
+  const locs = Object.keys(JSON.parse(fs.readFileSync(p('extension/locales.json'), 'utf8'))).filter((k) => k !== '_');
+  for (const l of locs) {
+    const lines = fs.readFileSync(path.join(dir, l + '.txt'), 'utf8').replace(/\r/g, '').trimEnd().split('\n');
+    assert.equal(lines.length, KEYS.length, l);
+    assert.ok(lines.every((x) => x.trim()), l + ': 빈 줄');
+    assert.match(lines[KEYS.indexOf('p2n')], /2|২|ثانيتين/, l + ': 2초 안내');
+    if (l !== 'ko') assert.doesNotMatch(lines.join('\n'), /[가-힣]/, l + ': 한글');
+  }
+});

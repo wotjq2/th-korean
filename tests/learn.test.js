@@ -231,6 +231,22 @@ test('내 언어의 표 — 한국어가 아닌 내 언어도: 낱말째, 큰 �
   assert.equal((await now('zh-CN', 'a bug', 'en')).post('错误'), '虫');
 });
 
+// 자동 학습기(.dev-tools/autolearn — 31개 언어의 모든 방향을 같은 방법으로)가 만드는 learn-<원문>-<내 언어>.txt 꼴 그대로
+test('자동 학습기 표: 베트남어를 보는 독일어 사용자, 한국어를 보는 일본어 사용자 — 한국어도 원문 언어 중 하나', async () => {
+  const files = {
+    'learn-vi-de.txt': '# 배운 말 표(vi → de)\ncoi nào=>Komm\nlily|Lilie=Lily\nthân chủ|Kunden=Mandanten\n',
+    'learn-ko-ja.txt': '# 배운 말 표(ko → ja)\n장인어른|義父=岳父\n',
+  };
+  const cfg = JSON.stringify({ ...base, subPrep: {}, receive: {}, learn: { de: { vi: 'learn-vi-de.txt' }, ja: { ko: 'learn-ko-ja.txt' } } });
+  const now = async (my, t, l) => make(files, {}, { config: cfg, myLang: my }).s.peek('learnNow')(t, l);
+  const come = await now('de', 'coi nào, ted.', 'vi');
+  assert.equal(come.put('coi nào, ted.'), 'Komm, ted.');
+  assert.equal((await now('de', 'lily, chào con.', 'vi')).post('Lilie, hallo Kind.'), 'Lily, hallo Kind.');
+  assert.equal((await now('de', 'thân chủ của tôi', 'vi')).post('Meine Kunden'), 'Meine Mandanten');
+  assert.equal(await now('fr', 'coi nào, ted.', 'vi'), null); // 프랑스어 사용자에게는 독일어 표를 쓰지 않는다
+  assert.equal((await now('ja', '장인어른이 오셨어요', 'ko')).post('義父が来ました'), '岳父が来ました');
+});
+
 test('쓰던 중에 내 언어를 바꾸면 새 내 언어의 규칙으로(같은 파일이라도)', async () => {
   const { s } = make({ 'learn-zh.txt': '少校=>army major !th\n' }, {}, { config: allCfg(), myLang: 'vi' });
   for (let i = 0; i < 2; i++) assert.ok(await s.peek('learnNow')('少校来了', 'zh-CN')); // 처음 한 번은 받으면서 새로 만든다

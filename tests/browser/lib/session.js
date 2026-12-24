@@ -21,7 +21,9 @@ async function open({ pages, glossary, prelude, bgPrelude, lang, patch }) {
   let chrome = null;
   let id;
   try {
-    execFileSync(process.execPath, [path.join(ROOT, 'extension/build.js'), `--test-out=${ext}`, ...extra], { stdio: 'pipe' });
+    // TEST_EXT=<푼 폴더>: 새로 만들지 않고 이미 만든 것(웹스토어 zip 을 푼 것)을 그대로 시험한다
+    if (process.env.TEST_EXT && !extra.length) fs.cpSync(path.resolve(process.env.TEST_EXT), ext, { recursive: true });
+    else execFileSync(process.execPath, [path.join(ROOT, 'extension/build.js'), `--test-out=${ext}`, ...extra], { stdio: 'pipe' });
     if (patch) patch(ext);
     fake = await net.start({ pages, glossary });
     chrome = await launch({ profile: path.join(tmp, 'profile'), hostRules: fake.hostRules, lang });

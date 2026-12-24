@@ -382,3 +382,12 @@ async function kids(url){
 - `th-korean.user.js` — 유저스크립트 본체 (1.5.0 에서 `lazada-korean.user.js` 에서 이름 변경)
 - 검색 용어집은 이 저장소가 아니라 [`th-korean-glossary`](https://github.com/wotjq2/th-korean-glossary) 의 `glossary.txt` 에 있음
 - `serve.js` — 로컬 설치용 최소 서버. 옛 주소 `/lazada-korean.user.js` 로 들어와도 같은 파일을 줍니다.
+
+## 사용 책임 · 자료 출처 (Disclaimer · Data sources)
+
+번역은 틀릴 수 있습니다. 계약·돈·건강처럼 중요한 일은 원문이나 전문가에게 꼭 확인하세요. 이 프로그램은 무료이며 있는 그대로 제공합니다. 쓰다가 생긴 불이익이나 손해는 사용자 본인의 책임이며, 법이 허용하는 범위에서 개발자는 책임지지 않습니다.
+
+Translations can be wrong. For important matters such as contracts, money or health, always check the original text or ask a professional. This program is free and provided “as is”. You use it at your own risk: as far as the law allows, the developer is not liable for any loss or disadvantage that comes from using it.
+
+- 번역에 쓴 자료의 출처와 라이선스 (Data sources and licenses): https://github.com/wotjq2/th-korean-glossary/blob/main/SOURCES.md
+- 확장에 든 공개 소프트웨어 (Open-source software): [licenses.txt](extension/src/local/licenses.txt)

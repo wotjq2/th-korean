@@ -1,6 +1,6 @@
 # 개인정보 처리방침 — 멀티 번역기 (크롬 확장, 옛 이름 통합 번역)
 
-마지막 수정: 2026-12-14 · English: https://raw.githubusercontent.com/wotjq2/th-korean/main/PRIVACY.en.md
+마지막 수정: 2026-12-24 · English: https://raw.githubusercontent.com/wotjq2/th-korean/main/PRIVACY.en.md
 
 멀티 번역기는 외국 쇼핑몰·메신저·영상 자막을 내 언어(확장 창에서 고름 — 처음 설치할 때는 크롬 언어를 따름)로 보여 주고, 입력칸에 내 언어로 쓴 말을 외국어로 바꿔 주는 크롬 확장입니다. **개발자는 서버를 운영하지 않으며, 사용자 정보를 모으거나 저장하거나 팔지 않습니다.** 광고·분석(통계) 코드도 없습니다.
 
@@ -56,6 +56,12 @@
 
 사용자가 자기 GitHub 토큰을 넣고 '용어집에 저장'을 누르면, 그 단어가 GitHub 의 공개 용어집 저장소(wotjq2/th-korean-glossary)에 올라갑니다. 넣지 않으면 아무것도 올라가지 않습니다.
 
-## 5. 문의
+## 5. 사용 책임
+
+번역은 틀릴 수 있습니다. 계약·돈·건강처럼 중요한 일은 원문이나 전문가에게 꼭 확인하세요. 이 프로그램은 무료이며 있는 그대로 제공합니다. 쓰다가 생긴 불이익이나 손해는 사용자 본인의 책임이며, 법이 허용하는 범위에서 개발자는 책임지지 않습니다.
+
+번역에 쓴 자료의 출처와 라이선스: https://github.com/wotjq2/th-korean-glossary/blob/main/SOURCES.md
+
+## 6. 문의
 
 https://github.com/wotjq2/th-korean/issues

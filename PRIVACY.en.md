@@ -1,6 +1,6 @@
 # Privacy Policy — Multi Translator (멀티 번역기, formerly 통합 번역; Chrome extension)
 
-Last updated: 2026-12-14 · 한국어: https://raw.githubusercontent.com/wotjq2/th-korean/main/PRIVACY.md
+Last updated: 2026-12-24 · 한국어: https://raw.githubusercontent.com/wotjq2/th-korean/main/PRIVACY.md
 
 Multi Translator is a Chrome extension that shows foreign shopping sites, Messenger chats and video subtitles in your language (chosen in the extension window; on first install it follows your Chrome language) and converts what you type in input boxes into foreign languages. **The developer runs no server and does not collect, store or sell any user information.** There is no advertising or analytics code.
 
@@ -56,6 +56,12 @@ When you open **Report a problem** in the "한" settings window or the extension
 
 If you enter your own GitHub token and press "Save to glossary", that word is uploaded to the public glossary repository on GitHub (wotjq2/th-korean-glossary). If you don't, nothing is uploaded.
 
-## 5. Contact
+## 5. Disclaimer
+
+Translations can be wrong. For important matters such as contracts, money or health, always check the original text or ask a professional. This program is free and provided “as is”. You use it at your own risk: as far as the law allows, the developer is not liable for any loss or disadvantage that comes from using it.
+
+Sources and licenses of the data used for translation: https://github.com/wotjq2/th-korean-glossary/blob/main/SOURCES.md
+
+## 6. Contact
 
 https://github.com/wotjq2/th-korean/issues

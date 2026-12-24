@@ -16,7 +16,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i < 0 ? d : pr
 const STORE = path.join(__dirname, 'store');
 const OUT = path.resolve(arg('--out', path.join(STORE, '올릴것')));
 const UI = path.resolve(arg('--ui', path.join(__dirname, '../.dev-tools/data/lazada/th-korean-glossary')));
-const only = process.argv.slice(2);
+const only = process.argv.slice(2).filter((x) => x !== '--text');
 const ICON = pathToFileURL(path.join(STORE, 'icon512.png')).href;
 const NAMES = require('./locales.json');
 
@@ -208,23 +208,43 @@ const plain = (s) => s.replace(/<svg[\s\S]*?<\/svg>/g, '🧩').replace(/<[^>]+>/
 // '무료 · 31개 언어' 의 '31개 언어' 로 '21개 언어' 를 만든다(러시아어·폴란드어는 수에 따라 꼴이 다르다)
 const count = (t, n) => ({ ru: { 21: '21 язык', 24: '24 языка' }, pl: { 21: '21 języków', 24: '24 języki' }, bn: { 21: '২১টি ভাষা', 24: '২৪টি ভাষা' } }[t.L] || {})[n] || t.free.split('·')[1].trim().replace('31', n);
 const LINKS = { ko: 'PRIVACY.md' };
+// 확장 창의 '사용 책임 · 자료 출처' 와 같은 글(src/popup.html). 다른 언어는 화면 글 표에서, 포르투갈(pt_PT)은 표가 브라질 글이라 낱말 하나를 바꾼다.
+const ABOUT = ['사용 책임 · 자료 출처', '번역은 틀릴 수 있습니다. 계약·돈·건강처럼 중요한 일은 원문이나 전문가에게 꼭 확인하세요.',
+  '이 프로그램은 무료이며 있는 그대로 제공합니다. 쓰다가 생긴 불이익이나 손해는 사용자 본인의 책임이며, 법이 허용하는 범위에서 개발자는 책임지지 않습니다.', '번역에 쓴 자료'];
+function about(L) {
+  const ui = L === 'ko' ? null : uiTable(UI_OF[L] || L);
+  return ABOUT.map((ko) => {
+    const v = ui ? ui.get(ko) : ko;
+    if (!v) throw new Error(`${L}: 화면 글 표에 '${ko}' 가 없다`);
+    return L === 'pt_PT' ? v.replace('o desenvolvedor', 'o programador') : v;
+  });
+}
 function describe(t) {
   const steps = (...a) => a.map((s, i) => `${i + 1}. ${s}`);
+  const [duty, wrong, asIs, data] = about(t.L);
   const L = [NAMES[t.L].desc, '', `■ ${t.hstart}`, ...steps(t.p1s1, t.p1s2, t.p1s3), `- ${t.p1n}`, '',
     `■ ${t.p2t}`, ...steps(t.p2s1, t.p2s2, t.p2s3), `- ⏱ ${t.p2n}`, `- ${t.dhard}`, `- ${t.dear} (🎧 ${count(t, 21)} · 🔊 ${count(t, 24)})`, '',
     `■ ${t.p3t}`, ...steps(t.p3s1, t.p3s2, t.p3s3), `- ${t.p3n}`, '',
     `■ ${t.p4t}`, ...steps(t.p4s1, t.p4s2, t.p4s3), `- ${t.p4n}`, '',
     `■ ${t.p5t}`, ...steps(t.p5s1, t.p5s2, t.p5s3), `- ${t.p5n}`, `- ${t.dhelp}`, '',
     `■ ${t.hpriv}`, `- ${t.dpriv}`, `- https://raw.githubusercontent.com/wotjq2/th-korean/main/${LINKS[t.L] || 'PRIVACY.en.md'}`, '',
-    `■ ${t.hlang} (31)`, NATIVE.join(' · '), '',
-    '■ Data', '- National Institute of Korean Language, Basic Korean Dictionary (https://krdict.korean.go.kr), CC BY-SA 2.0 KR', '- Word lists: https://github.com/wotjq2/th-korean-glossary', '- Tesseract OCR language models (Apache 2.0): https://github.com/tesseract-ocr/tessdata_fast'];
+    `■ ${duty}`, `- ${wrong}`, `- ${asIs}`,
+    `- ${data}: OpenSubtitles (OPUS), TED, Tatoeba, Global Voices, Wiktionary, Basic Korean Dictionary (National Institute of Korean Language)`,
+    '- https://github.com/wotjq2/th-korean-glossary/blob/main/SOURCES.md', '',
+    `■ ${t.hlang} (31)`, NATIVE.join(' · ')];
   const s = L.map(plain).join('\n') + '\n';
   if (s.length > 16000) throw new Error(`${t.L}: 설명이 ${s.length}자 — 16,000자까지`);
   return s;
 }
 
 module.exports = { KEYS, LANGS, UI_OF };
-if (require.main === module) (async () => {
+// 글만: node extension/make-store-images.js --text [언어 …] — 사진은 그대로 두고 설명.txt 만 다시 쓴다
+const DIRS = [['00-공통(영어)', 'en'], ...LANGS.map(([L, name], i) => [`${String(i + 1).padStart(2, '0')}-${name}`, L])];
+if (require.main === module && process.argv.includes('--text')) {
+  let n = 0;
+  for (const [dir, L] of DIRS) if (!only.length || only.includes(L)) { fs.writeFileSync(path.join(OUT, dir, '설명.txt'), describe(texts(L))); n++; }
+  console.log(`설명.txt ${n}개를 다시 썼습니다`);
+} else if (require.main === module) (async () => {
   const tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'storeimg-'));
   const c = await launch({ profile: path.join(tmp, 'profile'), hostRules: 'MAP * ~NOTFOUND', lang: 'ko' });
   let bad = 0;

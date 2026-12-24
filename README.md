@@ -385,9 +385,9 @@ async function kids(url){
 
 ## 사용 책임 · 자료 출처 (Disclaimer · Data sources)
 
-번역은 틀릴 수 있습니다. 계약·돈·건강처럼 중요한 일은 원문이나 전문가에게 꼭 확인하세요. 이 프로그램은 무료이며 있는 그대로 제공합니다. 쓰다가 생긴 불이익이나 손해는 사용자 본인의 책임이며, 법이 허용하는 범위에서 개발자는 책임지지 않습니다.
+번역은 틀릴 수 있습니다. 계약·돈·건강·법률처럼 중요한 일에는 절대 사용하지 마세요. 이 프로그램은 취미 생활에 약간의 도움을 주는 무료 프로그램이며, 있는 그대로 제공합니다. 사용해서 생긴 모든 불이익과 손해는 사용자 본인의 책임이며, 법이 허용하는 범위에서 개발자는 어떤 책임도 지지 않습니다. 이 내용에 동의하는 분만 사용하세요.
 
-Translations can be wrong. For important matters such as contracts, money or health, always check the original text or ask a professional. This program is free and provided “as is”. You use it at your own risk: as far as the law allows, the developer is not liable for any loss or disadvantage that comes from using it.
+Translations can be wrong. Never use this program for anything important, such as contracts, money, health or legal matters. This free program is only meant to give a little help with hobbies, and it is provided “as is”. You use it entirely at your own risk: as far as the law allows, the developer accepts no liability of any kind for any loss or disadvantage that comes from using it. Use it only if you agree to this.
 
 - 번역에 쓴 자료의 출처와 라이선스 (Data sources and licenses): https://github.com/wotjq2/th-korean-glossary/blob/main/SOURCES.md
 - 확장에 든 공개 소프트웨어 (Open-source software): [licenses.txt](extension/src/local/licenses.txt)

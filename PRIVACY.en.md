@@ -58,7 +58,7 @@ If you enter your own GitHub token and press "Save to glossary", that word is up
 
 ## 5. Disclaimer
 
-Translations can be wrong. For important matters such as contracts, money or health, always check the original text or ask a professional. This program is free and provided “as is”. You use it at your own risk: as far as the law allows, the developer is not liable for any loss or disadvantage that comes from using it.
+Translations can be wrong. Never use this program for anything important, such as contracts, money, health or legal matters. This free program is only meant to give a little help with hobbies, and it is provided “as is”. You use it entirely at your own risk: as far as the law allows, the developer accepts no liability of any kind for any loss or disadvantage that comes from using it. Use it only if you agree to this.
 
 Sources and licenses of the data used for translation: https://github.com/wotjq2/th-korean-glossary/blob/main/SOURCES.md
 

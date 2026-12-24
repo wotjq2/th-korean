@@ -73,6 +73,32 @@ test('config.json: 구글 한국어 다듬기(koPost) 칸이 다 살아 있다',
   assert.equal(RC.koPost.length - base, want, `koPost: ${want - (RC.koPost.length - base)}개가 틀린 정규식·모르는 자리라 버려짐`);
 });
 
+// 원격 설정을 받기 전(처음 깐 브라우저의 첫 페이지)에도 30개 언어가 똑같이 있어야 한다. 2026-12-23 에 보니 기본 목록이 23개뿐이라
+// 이탈리아어·대만 중국어·말레이어·필리핀어·크메르어·라오어·미얀마어가 첫 페이지에 없었다.
+test('기본 언어 목록(RC_DEFAULT)은 config.json 과 같은 30개·같은 칸·같은 차례', () => {
+  const d = load().peek('RC').languages;
+  same(d.map((l) => l.id), cfg.languages.map((l) => l.id));
+  for (const l of cfg.languages) {
+    const got = d.find((x) => x.id === l.id);
+    for (const [k, v] of Object.entries(l)) assert.equal(got[k], v, `${l.id} ${k}`);
+  }
+});
+
+test('언어를 늘어놓는 차례: 보이는 글자의 가나다·ABC 순 — 어느 언어도 앞세우지 않는다', () => {
+  const ko = load();
+  const shown = ko.peek('langsInOrder')(ko.peek('myTypeLangs')(), ko.peek('langLabel')).map((l) => l.label);
+  same(shown, shown.slice().sort(new Intl.Collator('ko').compare));
+  assert.equal(shown.length, 30);
+  assert.notEqual(shown[0], '태');
+  for (const my of ['en', 'ja', 'th', 'ar']) {
+    const s = load({ myLang: my });
+    const codes = s.peek('langsInOrder')(s.peek('myTypeLangs')(), s.peek('langLabel')).map((l) => s.peek('langLabel')(l));
+    same(codes, codes.slice().sort(new Intl.Collator(my).compare), my);
+    assert.ok(codes.includes('KO') && codes[0] !== 'KO', my);
+    assert.equal(codes.length, 30, my);
+  }
+});
+
 test('rcBuild: 깨진 JSON 이면 기본값으로 돈다', () => {
   const d = load({ config: '{ 깨진 json' }).peek('RC');
   assert.ok(d.languages.length > 0);
@@ -92,7 +118,7 @@ test('rcBuild: 틀린 칸만 버리고 나머지는 쓴다', () => {
       video: { hsEveryMs: -5 },
     },
   }).peek('RC');
-  same(d.languages.map((l) => l.id), ['th', 'en']); // 태국어는 늘 앞에 둔다
+  same(d.languages.map((l) => l.id), ['en', 'th']); // 태국어가 빠졌으면 더하되 앞세우지 않는다
   same(d.translate.order, ['dict', 'gtx']);
   assert.equal(d.video.hsEveryMs, load().peek('RC').video.hsEveryMs);
 });

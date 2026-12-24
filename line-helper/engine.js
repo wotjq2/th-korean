@@ -218,6 +218,7 @@ const NAMES = [
   'chatPrepThai', 'chatThaiWhole', 'TH_SHORT_REPLY', 'translateToKorean', 'chatFixKorean',
   'thaiSpeakerGender', 'HANGUL', 'THAI', 'refreshGlossary', 'koreanToLang', 'rcRefresh',
   'MY', 'freeTranslateMany', 'SCRIPT_OF', 'langGlossaryMap', 'parseGlossary', 'crossLookup', 'chatScriptLang',
+  'srcPrep', 'isMyText', 'untranslated', 'chatUnsure', 'chatNotMine', 'detectLangs', 'phraseCross', 'langGlossaryLookup', 'myId',
 ];
 // 스크립트가 내 언어를 알면(1.29.0~) 그 값, 아니면 한국어.
 const myLang = () => (T && T.MY) || 'ko';
@@ -296,8 +297,9 @@ async function toLang(text, lang) {
 
 // 받은 말 → 한국어. 태국어는 메신저 받기(scanChat)와 같은 손질·표·번역. 누가 보낸 말인지 모르니 상대 말로 본다.
 // 태국어가 아닌 말(영어·일본어 …)은 손질 없이 구글로(원문 언어는 구글이 알아본다).
-async function toKorean(src) {
-  if (!myKo() || !T.THAI.test(src)) return toMine(src);
+// hint: 언어 막대에서 고른 상대 언어 — 글자로 모르는 언어(로마자·표시 없는 키릴 …)의 표를 고를 때만 쓴다. 구글에는 알아보게 둔다.
+async function toKorean(src, hint) {
+  if (!myKo() || !T.THAI.test(src)) return toMine(src, hint);
   const partner = T.thaiSpeakerGender(src);
   const s = T.chatPrepThai(src, false, partner);
   const whole = T.chatThaiWhole(s);
@@ -322,7 +324,7 @@ async function crossOneLine(lines, from) {
 // 태국어가 아니어도(영어·일본어 자막) 그대로 번역으로 간다.
 async function captionKorean(src) {
   if (!myKo()) return toMine(src);
-  const s = T.chatPrepThai(src, true, '');
+  const s = T.THAI.test(src) || !T.srcPrep ? T.chatPrepThai(src, true, '') : T.srcPrep(src, T.chatScriptLang(src) || '');
   const whole = T.chatThaiWhole(s);
   if (whole) return { out: whole, via: '표' };
   // 태국어가 아니면 구글 한국어의 번역투·합니다체를 다듬는다(koPost — 태국어는 chatFixKorean 이)
@@ -331,14 +333,32 @@ async function captionKorean(src) {
   return { out: T.chatFixKorean(ko, s), via: '번역' };
 }
 
-// 내 언어가 한국어가 아니면: 손질(พี่→오빠)·표·말투 다듬기는 한국어용이라 빼고 줄마다 구글로 내 언어에.
-async function toMine(src) {
+// 줄마다 이미 내 말인가. 같은 글자를 쓰는 언어(일본어·중국어, 아랍어·우르두어, 힌디어·마라티어, 러시아어·몽골어)는 도우미가 글자로
+// 못 가려 내 말도 여기로 보낸다 — 표시로 가리고(isMyText), 표시가 없는 줄은 구글이 알아본 언어로(네 글자부터).
+async function mineLines(lines) {
+  if (!T.isMyText || myKo()) return lines.map(() => false);
+  const mine = lines.map((l) => T.isMyText(l));
+  const ask = lines.map((l, i) => i).filter((i) => mine[i] && T.chatUnsure(lines[i]) && letterCount(lines[i]) >= 4);
+  if (ask.length && T.detectLangs) {
+    const got = await T.detectLangs(ask.map((i) => lines[i])).catch(() => []);
+    ask.forEach((i, k) => T.chatNotMine(got[k]) && (mine[i] = false));
+  }
+  return mine;
+}
+
+// 태국어 → 한국어가 아닌 모든 짝: 원문 손질(srcPrep — 메신저 받기와 같다) 뒤 줄마다 표·구글로 내 언어에.
+async function toMine(src, hint) {
   const lines = src.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  const dict = await crossOneLine(lines, T.chatScriptLang && lines.length === 1 ? T.chatScriptLang(lines[0]) : '');
+  const mine = await mineLines(lines);
+  if (lines.length && mine.every(Boolean)) return { out: src, via: '내 말' }; // 그대로 온 글은 도우미가 그리지 않는다
+  const langOf = (l) => (T.chatScriptLang && T.chatScriptLang(l)) || hint || '';
+  const dict = await crossOneLine(lines, lines.length === 1 ? langOf(lines[0]) : '');
   if (dict) return dict;
-  const got = await T.translateToKorean(lines, 'auto', { talk: true }); // 받은 말 — 내 언어가 한국어면 koPost 로 다듬는다
+  const ask = lines.filter((l, i) => !mine[i]);
+  const got = await T.translateToKorean(ask.map((l) => (T.srcPrep ? T.srcPrep(l, langOf(l)) : l)), 'auto', { talk: true, lang: hint || '' }); // 받은 말 — koPost·post 로 다듬는다
   if (!got.every(Boolean)) throw new Error('번역 결과가 비어 있습니다');
-  return { out: got.join('\n'), via: '번역' };
+  let k = 0;
+  return { out: lines.map((l, i) => (mine[i] ? l : got[k++])).join('\n'), via: '번역' };
 }
 
 // LINE 말풍선 글자 읽기. LINE 은 메시지 글자를 다른 프로그램에 주지 않아 화면에서 읽는다.
@@ -525,7 +545,8 @@ function uiSkip(s) {
   const toks = s.split(/[\s,]+/).filter(Boolean);
   if (/^[\x20-\x7E]+$/.test(s) && toks.length <= 3 && toks.some((t) => /\d/.test(t)) && toks.filter((t) => /[A-Za-z]{2}/.test(t) && !/\d/.test(t)).length <= 1) return true;
   const letters = (s.match(/\p{L}/gu) || []).length;
-  const mine = myScriptCount(s);
+  // 같은 글자를 쓰는 다른 언어(일본어 사용자의 중국어 프로그램)는 내 글자로 세지 않는다
+  const mine = !myKo() && T.isMyText && !T.isMyText(s) ? 0 : myScriptCount(s);
   // 한자·가나는 한 글자도 낱말이다('開'·'閉').
   const least = /[぀-ヿ㐀-鿿]/.test(s) ? 1 : 2;
   return letters - mine < least || mine >= letters - mine;
@@ -1124,6 +1145,20 @@ function otherKind(s) {
   return (s.match(VI_MARK) || []).length >= 2 ? 'vi' : '';
 }
 
+// 메뉴 낱말을 직접 고른 말에서 먼저. 한국어 사용자는 일본어·중국어 용어집을 거꾸로(reverseGlossary), 다른 언어 사용자는 같은 용어집을
+// 거쳐 제 언어 용어집으로(首页 → 홈 → ホーム), 한국어 프로그램의 메뉴(설정·저장)는 제 언어 용어집에서 바로.
+async function menuWord(s) {
+  if (myKo()) return cjkCount(s) ? reverseGlossary(s) : '';
+  const from = T.phraseCross && T.chatScriptLang ? T.chatScriptLang(s) : '';
+  if (!from) return '';
+  const info = (id) => (T.TYPE_LANGS || []).find((l) => l.id === id);
+  const me = T.myId();
+  const id = from === 'zh-CN' ? 'zh' : from;
+  if (id === me || (/^zh/.test(id) && /^zh/.test(me))) return '';
+  if (id === 'ko') return info(me) ? T.langGlossaryLookup(s, info(me), { curatedOnly: true }) : '';
+  return /^(ja|zh|zh-TW|yue)$/.test(id) && info(id) ? T.phraseCross(s, info(id), me) : '';
+}
+
 // 줄 묶음 번역. 구글은 한 묶음의 말을 한 언어로 보고 옮겨서, 영어 줄과 섞인 필리핀어 줄은 그대로 돌아왔다
 // (2026-11-01). 태국어 줄은 따로 묶고(메신저 받는 쪽과 같은 손질), 그래도 그대로 돌아온 로마자 줄은 한 줄씩 다시 묻는다.
 async function uiTranslate(lines) {
@@ -1137,7 +1172,7 @@ async function uiTranslate(lines) {
     const s = lines[i];
     // 메뉴 낱말은 그 언어 용어집에서 먼저(구글: 首页 → 첫 페이지, 同步 → 동기식, 我的分享 → 내 몫). 图片转Excel 처럼
     // 로마자가 섞인 낱말도.
-    const hit = myKo() && cjkCount(s) ? await reverseGlossary(s).catch(() => '') : '';
+    const hit = await menuWord(s).catch(() => '');
     const kind = hit ? '' : otherKind(s);
     if (hit) out[i] = hit;
     else if (kind) {
@@ -1164,7 +1199,7 @@ async function uiTranslate(lines) {
     }
   }
   if (thai.length && !myKo()) {
-    const got = await T.translateToKorean(thai.map((i) => lines[i]));
+    const got = await T.translateToKorean(thai.map((i) => (T.srcPrep ? T.srcPrep(lines[i], 'th') : lines[i])));
     thai.forEach((i, k) => (out[i] = String(got[k] || '')));
   } else if (thai.length) {
     const prep = thai.map((i) => T.chatPrepThai(lines[i], true, ''));
@@ -1962,6 +1997,10 @@ async function hardsub(text) {
   return { out: JSON.stringify({ ocr: 1, ...ans }), via: String(best.conf) };
 }
 
+// 옮긴 말에 태국어가 남았으면 못 옮긴 것 — 내 언어가 태국어면 태국어가 답이다(2026-12-24 전에는 태국어 사용자의 LINE 말풍선과
+// 실시간 자막이 늘 '번역 결과가 비어 있습니다' 로 끝났다).
+const thaiLeft = (s) => myLang() !== 'th' && T.THAI.test(s);
+
 async function handle(req) {
   // 하드 자막은 스크립트·용어집이 필요 없다 — 엔진이 막 뜬 참이어도 기다리지 않는다.
   if (req.op === 'hardsub') return hardsub(req.text);
@@ -1997,17 +2036,18 @@ async function handle(req) {
   const text = String(req.text || '').replace(/\r\n?/g, '\n').trim();
   if (req.op === 'to') {
     const r = await toLang(text, req.lang);
-    if (!r.out || (myKo() ? T.HANGUL.test(r.out) : r.out.trim() === text)) throw new Error('번역 결과가 비어 있습니다');
+    // 두 언어에서 같은 말(ok·No·이름)은 그대로 보낸다 — 내 글자가 남았을 때만 실패(스크립트의 untranslated)
+    if (!r.out || (T.untranslated ? T.untranslated(r.out, req.lang) : myKo() ? T.HANGUL.test(r.out) : r.out.trim() === text)) throw new Error('번역 결과가 비어 있습니다');
     return r;
   }
   if (req.op === 'ko') {
-    const r = await toKorean(text);
-    if (!r.out || T.THAI.test(r.out)) throw new Error('번역 결과가 비어 있습니다');
+    const r = await toKorean(text, req.lang);
+    if (!r.out || thaiLeft(r.out)) throw new Error('번역 결과가 비어 있습니다');
     return r;
   }
   if (req.op === 'caption') {
     const r = await captionKorean(text);
-    if (!r.out || T.THAI.test(r.out)) throw new Error('번역 결과가 비어 있습니다');
+    if (!r.out || thaiLeft(r.out)) throw new Error('번역 결과가 비어 있습니다');
     return r;
   }
   throw new Error(`모르는 요청: ${req.op}`);

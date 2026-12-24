@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.39.2
+// @version      1.39.3
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -83,24 +83,65 @@
   };
   let MY_SCRIPT = SCRIPT_OF[MY2] || null;
   const LETTER = /\p{L}/u;
+  // 같은 글자를 쓰는 언어(일본어·중국어의 한자, 아랍어·우르두어, 힌디어·마라티어, 러시아어·몽골어)는 글자만으로 '내 말' 인지 모른다.
+  // 2026-12-24 전에는 글자가 같으면 모두 내 말로 보아, 일본어 사용자에게 온 중국어 메시지·우르두어 사용자에게 온 아랍어 메시지를 아예
+  // 옮기지 않았다(한국어·태국어처럼 저만 쓰는 글자가 있는 언어에만 맞는 셈). 한쪽에만 있는 글자·자주 쓰는 낱말로 가린다 — 자막에서
+  // 골라 잰 값(.dev-tools/autolearn/review/script): 표시가 있는 줄 72~98%, 다른 쪽으로 잘못 보는 줄 0.6% 아래. 표시가 없으면 모름.
+  const markWords = (words, more = '') => new RegExp(`${more}(?<![\\p{L}\\p{M}])(?:${words.replace(/ /g, '|')})(?![\\p{L}\\p{M}])`, 'iu');
+  const KANA = /[ぁ-ゖァ-ヺ]/g;
+  // 일본어에는 안 쓰는 한자(일본어 글자판 JIS X 0208 에 없는 글자 + 일본어 자막·용어집 38만 줄에 안 나오는 글자)와 중국어 낱말.
+  // 일본 이름·낱말에 쓰는 옛 글자(渡邊·廣瀬·會田·慶應·旦那·怪我·是枝)는 뺐다. 잰 값: 중국어 줄 93%·번체 82%·광둥어 85% 를 알아보고
+  // 일본어 줄을 잘못 보는 일은 0.1% 아래(.dev-tools/autolearn/review/script/wide3.js). 나머지는 '모름' — 메신저는 구글에 묻는다.
+  const ZH_ONLY = /[你嘅们这咗呢佢哋铆么为时说說吗过喺嗎对嚟脫她畀脷现啲嗰还冇咩样开吧发给让经间啦动长种话嘢驴别关实查啊问进噉两尔电见搵该应变认觉爱单选头车请题咁带每咪场幫帮击记酶德结员许哪马您亲东诉视图边妈处钱离欢择晚谈论谁杀报错总瞓难乐內证辦业谢师试罗亚卡队确计达张刚运标办够脑语识传约战夠產乜爸擊门观啱复调务备创讲类产丽黑线远须统军组諗联转续护导强另义兰书维节买风术剧伤飞设份狀连众黃议费习兴显则攞验绝终值丝絕测仅项质历錄录团满键细检资药权岁简热跑领监赛层码贝闻轻枪纪块继钟极际险压凯专步频纳预伙响趕级词围贸换释歲圣讨阳输紧艺萨获练增负举环饭烦职红态伦适弹戏责韩歷划规顿戶馆诺懂恶卖闆搞玛卫读课拖寻货华养嘿奶笔误盯顶辑拥狱靚摄脸户赶溫萊纸拎隐嗯爹鱼怀唉严虑啡眾银顾灵鲁忆咖惊疗乔腳姊毁亿顺镜营颖貓园遗虽奖较辈偷玫牠鸡杂训临毕㗎尝优签颜编绍劳络喂坚丢构织异败讯疯爷树媳龙赢评访积扰势骗丟镇纽吳载贵荣喔账库减鲜绪阶归妇财闭侧碰审俩呃诞汉苏执圆蓝烧协沉闹脏帕糕傻轮铁迟迈盘檔轨谋俱缩济胜厅轴挥攰币兹佬賬粵岛雞傢赞垃圾吓仪谎宫竞赌违倾辆绑揸骑启稳陆綁謊桌渐饰鄉损锁宾滚诊綠暂啟针咱奋销墙吵趟厌陈农惯汤贴纯驾灭伟宁补彻厲乡汇邮繫嗨抢猎乌订孙舰龄敌绩软绿徵娱涉颗嘈仿废胁烂赏钮储诚佈袭额购齐婴罚褲摆俠躲氧厉赖侣鸟緣洱缘卢岗诗裤丧碳虛宽灾赚阵译祸賴夺聪剂扫绘链阴递栋愤页烤洁扩庆瞧饮饼谓伞绕扔纹搽碟缓刘杨閱删挖饿贫耍啤拼泽柜榄噢阅艰净撐檯墊诀询驶甩咧闪忧朵佔菸帧详嚕赋亏渴雾扬综穌肤锅劲稅穷酱寬闯贾辩桥逊诸础掂韦丰夹砸拋肠蠟勋摇矶缝踢纵舱愣厕悬鲍贤萝浓撳驱贺贷兽污壳撑挤烷胶垫钻娅閒钥谅冻歧擋胳侄卧踩帐赔涂瘾钢伪拟庞贩唤帅牺逻晓趴吴闲讶邻淚刽览荧沟叠錶罢栏牵郑剑醬锋抚枱赐吞啥钓侦揭铃挡篮锚焊扯禱债棵吖鍊餵曬偿尴尬囉涨轰丛饱铺跃挚筹扭辐矿逛诱砍髒衬烫尷叻嗮讽擎溃齿坠瞒冈撿盐喷钉瞄钩荡莲贡晕诈煲腊妒厢硕挪赣炼贼喻拨谣诡惩缉捡佣肃妆悅橫挣浇巢汙蜡绳丫嘞銳啫燙饶龟谨琼腾鹰迁贪塌滩谊屌鑊紈攔笼谱叹鸭窝嚐锡瘦扑肿庙仓拦驻恼饥癮筷曆纠骂鹤稣烛掙盼喵繳艳骚纷尘浆润赠岿懒鹅趋鉴锦缠骄滤吨钞坞谜痹赎鸣纱踌铅绒憋睏韧畅舆袜闷辉宠铜贱凤剝泼骤脖辅焗浏鸦缅灿皂胺酗狮贯桩苍邓谍摊晾哼鏢喲捣劝呐颁氮疤闽蔼县渔颠捞氫霉渗睁坛皱炫搅盔啶啉嚨潑阁肾滥飘撇阔鬍羡哑烯娛蹺宪缴膛鲸煞剎锐哟谐纤扳樱浑壶饺垮毙僱绯砰窥蔥鹼贞婊苷凳薰萧贬贿辖噁颈恳酚钡廄钦胀鲨挠孽氢惫绎缆婶嘟烘掷蚁垒腌唬氨睜肮坟驳鸽嫔涡绞讼镖纫锻坍蝇驼渍咕唑嗪嗌腻飙瞌鱷屜鷗癱嗓竖锤攒帘颂秆癥鐲勛捆噩蹭嗡惦樑绵颇谬孖垦砖呗沥绊橱凑娇铭蟑陡骯驹喱糙菇籽腩噓椭诅矽醃酮癫吕缚衔馅闺矫蹦眨岭捅巩蕴绅忏槟酿馏崽睪缪驰蘑苯槳頰瘓锣饪铲兑秃钝唠屉噜鳄咚鸥碱吱哗鹬捎扒璐锄瞅摻攏瀨噹搁耸沦赃烁颤嚣飪刨乒乓吡鏟呕疙瘩棱鹊锯拧鳞咔蚂啷氟忒氯酯鴞摀紉暱啰蚀驯诫瘫谦柠喽瞩辫醚螞痫翘泻绷辍磷疮锥滨鹦阀嘻叽捂嗦讷哧濒仑榨餚銬粪诬鱿涩惕踹拣裱摳勻繡鋁盏拽琐炖颊铐铸岂氦婭澈瘀搂嘮櫥嗝绰纲顽炕纬绸鳗绣缀莺瞪瘪瞟鸮鹭啪槤捱蛀酰喹噻酞悯胰啸恺沧嚎巔癟骆轿蜗咙闸聋亵飓匀筛顷斩焕幂诘熵掰瘸垛篡搐唧磕纺浊饲掸鹉炽俭眯殡荞噔汶獾鼩鈣糰燴殭擰鈉窍帜侬颅璀眶蹩蹋鋰軀鐳靶讳跤痪镐萦掐澜咻氰鑣赂鸿扪栅疟镯璨饵雏泵噗挝溅侨哝缄跷赁垄嘀揽斋茧枫哒钳桨茬鹫哆蛰喳鳖呜旷毡舔嚷鸢脐薏荔麂琛嫲崭亩囤盎辽鈾醛羧毽肽遛萘蒽炔噶卟呋呤哌韌鉀弈桅胭籲螈鬃榆鐮蟬鳍颞阐窜鲑铝涟漪辗轩惋犛撬挛暧栈诽赘钠灶蹒钙苇坝雳啃咂纶烩馋獭榈辘馊阑蹬墩瘆侥铬谴拢蛊槛诋谕睬谤觐荫涤疡偎鲈烬嗒脓芡贗渎陨骡怂螃萤枭讣犸鳃笃铢盹诵堇歼鳕秽箫鞑鹃篱荚唁膻拄磺蔻腈碘鱉湄魷潢锭劊锢狈锂痉剁蘸惭诃镶衅叼颌氪蚱呸瀆骋谟羁桦馁铠赡蚝鳟讧孢孪鲤蜣缔阈锈呛蓟骏缎潇罄鹈鹕掺囔荟溉缜铛缰阎颓邋遢坯鸳鸯谛瘙钵跄蜓庐粑坷拴狞抠铀钗赊谔犰狳楂恿攥唔麼沒很跟做讓它于怎喇从睇已并找无儿听孩覺拿錢气媽脣决腦遲號网掉擔况裝愿价驗續聊壓隨怕卻碼呀繼嘛抓歉坏斷盡炸輕壞臉賣竟讀爭舉戲靠衫广閂姨圍哦档臟屬仍亂喊韵盖雖瘋簽梦樓燒搜蹤剩撻贏廢黨烟隱戀鬧弃髮鬥徑窗迹估蠢勞攝睛匯俾搶倆茲鈕陷輛銷賺觸舊裙碎懼劑嫂裹笨譯穩繪緝邀滾蟲扣插扞揀杠儘笵勁厂澡牆獵刪扎勵盜廁闖癘擺遞擴售獸吶盒孕挂繞拯舖址搖醉熄胖礙豬夸哇拆辨蘋擠膊繩覽虧罩抛凉顱駛驅脉慘勸擅竊挾泪辭鄰艘犹趁摧妝爲偈猴鑰窿贊苹臘籃縱礦炮抬沾渣黐廂鹽襪枉騷册詢粮黏瞎狠廈稟踞撕熬竒攜杆閘鑿艙鴿抖鏈澆耻鈔鯊敘襯篩咐歹毆擱齣熨瞶咨扛攬癢笆攤弯吁僵瑰籌隶吩仆紮瀏捍詛塢幀缸篷唏吼翹驟絏鉗橢咯磚惱醋謠轎檳灑叨嚏慳擒欸呎這]|(?<!未)來(?!栖)|對(?![馬島])|(?<![自怪無彼没忘小])我(?![慢流家々孫田利執])|(?<![社国國党如])是(?![正非認枝々])|吃(?![音逆])|哪|(?<![旦任支刹檀耶伊])那(?![覇須智珂])|几(?!帳)|[我你他她也]也|也(?=[不是有會会沒没要想能可在都很])|[明昨]天|今天(?!皇)|早上|晚上|[早晚]安(?!全|定)|再見|加油|(?<![友嗜愛])好的|(?<!写)真的|知道|可以|一下(?!位|級|旬|方|関)|朋友|没有|不会|[出回]去|回家|[走好到死累夠]了|小心(?!者|翼|地|文|症)|[說說]|太好|不想|不好|[這這]|他[媽妈們们]|(?<![応對対])付(?=[錢钱])|多謝/;
+  const SCRIPT_MARKS = [
+    ['ur', /[ٹڈڑںےہھ]/],
+    ['ar', /[يةىأإك]/],
+    ['mn', markWords('нь би энэ уу байна дээр гэж юм бид байсан байгаа тэр болон байх чи гэсэн байдаг баруун маш одоо юу ямар тийм сайн яг хэн баярлалаа болно бол миний чиний таны хоёр гурав нэг руу байж байлаа эсвэл сайхан ээж аав эгч хайртай уучлаарай баяртай яасан яаж хаана хэзээ яагаад', '[үө]|')],
+    ['ru', markWords('в и я не что на это с мы ты как вы но у мне то чтобы из так меня для его они по к если она когда все от есть тебя же нет или да было всё просто бы был тебе вас вот кто вам нужно очень до раз ее здесь быть хочу чем мой сейчас почему привет спасибо хорошо пожалуйста ладно давай пока можно знаю ничего где куда моя твой твоя')],
+    ['mr', markWords('आहे आणि मी नाही मला ते आपण तर पण तुम्ही हा आहेत काही तुम्हाला ती काय माझ्या आपल्या करू आम्ही जर असे म्हणजे किंवा म्हणून मग खूप किती माझा माझी माझे असं कसं कसा कशी कुठे तुला झालं झाले होतं नको बरं', 'ळ|')],
+    ['hi', markWords('है के में और हैं से को पर मैं लिए नहीं यह आप मुझे हम क्या इस भी था मेरे तुम वह बहुत कुछ अपने हूँ हूं गया मैंने इसे रहे किया फिर रहा जब बात अब कोई तक तुम्हें आपको लेकिन मेरी मेरा कैसे क्यों हाँ चाहिए अच्छा ठीक', '[\u093c\u0958-\u095f]|')],
+  ];
+  const scriptMark = (t) => (/[؀-ۿऀ-ॿЀ-ӿ]/.test(t) ? (SCRIPT_MARKS.find(([, re]) => re.test(t)) || [''])[0] : '');
+  // 내 언어와 같은 글자를 쓰는 다른 언어의 글이면 그 언어(ja·zh-CN·zh-TW·yue·ur·ar·mr·hi·mn·ru …), 아니면(내 말이거나 모름) ''.
+  function otherLang(t) {
+    if (MY2 === 'ja') return !/[ぁ-ゖァ-ヺ]/.test(t) && (YUE_MARK.test(t) || ZH_ONLY.test(t)) ? chatHanLang(t) : '';
+    if (MY2 === 'zh' || MY2 === 'yue') return (String(t).replace(/の/g, '').match(KANA) || []).length >= 2 ? 'ja' : MY2 !== 'yue' && YUE_MARK.test(t) ? 'yue' : '';
+    if (!/^(ar|ur|hi|mr|ru|mn)$/.test(MY2)) return '';
+    const id = scriptMark(t);
+    if (id) return id === MY2 ? '' : id;
+    return MY2 === 'ar' && /[یکگچپژ]/.test(t) ? 'fa' : MY2 === 'ru' && /[іїєґ]/i.test(t) ? 'uk' : ''; // 페르시아어·우크라이나어(목록 밖)도 내 말은 아니다
+  }
+  // 우리가 방금 바꿔 넣은 글. 로마자 언어끼리(영어 → 스페인어)·중국어 → 일본어처럼 같은 글자를 쓰면 글자로는 이미 바꾼 글인지 모른다 —
+  // 확인 Enter 에 한 번 더 바꾸려 들다 '번역 결과가 비어 있습니다' 로 끝나 검색이 나가지 않았다(2026-12-24).
+  let ourText = '';
   // 입력칸 글이 '내 말' 인가 — 바꿔 보낼지 정한다. 한국어면 예전처럼 한글이 있으면. 다른 언어면 그 언어 글자가 있으면,
   // 로마자 언어(영어·스페인어 …)면 글자가 있고 바꿀 언어의 글자(태국어 등)가 아니면.
   function isMine(v, target) {
-    if (!v) return false;
+    if (!v || (ourText && String(v).trim() === ourText)) return false;
     if (MY_KO) return HANGUL.test(v);
     const tg = String(target || '').split('-')[0];
-    if (tg === MY2) return false; // 내 말로 바꿀 일은 없다(태국 사람이 태국 쇼핑몰)
+    // 내 말로 바꿀 일은 없다(태국 사람이 태국 쇼핑몰). 간체 ↔ 번체는 바꾼다(중국 사람이 대만 쇼피에서 찾을 때)
+    if (tg === MY2) return tg === 'zh' && /-(TW|HK)$/i.test(target) !== (MY === 'zh-TW') && MY_SCRIPT.test(v);
     if (MY_SCRIPT) return MY_SCRIPT.test(v);
     const t = SCRIPT_OF[tg];
     return LETTER.test(v) && !(t && t.test(v));
   }
   // 이미 내 말이라 옮길 필요 없는 글(페이지 글·드래그한 글). 로마자 언어는 글자로 모르니 구글에 맡긴다(같으면 그대로 온다).
   function isMyText(v) {
-    return MY_KO ? HANGUL.test(v) : !!(MY_SCRIPT && MY_SCRIPT.test(v));
+    return MY_KO ? HANGUL.test(v) : !!(MY_SCRIPT && MY_SCRIPT.test(v) && !otherLang(v));
   }
-  // 번역이 안 된 결과인가(바꿔 보낼 말). 한국어면 결과에 한글이 남았는지, 다른 언어면 원문 그대로 왔는지.
-  function untranslated(out, src) {
-    return MY_KO ? HANGUL.test(out) : String(out).trim() === String(src).trim();
+  // 번역이 안 된 결과인가(바꿔 보낼 말): 내 글자(한글·태국 글자 …)가 결과에 남았는지. 내 글자가 따로 없거나 바꿀 언어도 같은 글자를
+  // 쓰면 글자로는 모른다 — 그대로 온 말은 두 언어에서 같은 말(No·OK·이름)이거나 이미 그 언어로 쓴 말이라 그대로 쓴다. 2026-12-24 전에는
+  // 그것을 실패로 보아, 로마자 언어 사용자는 메신저에서 'ok' 한마디도 보낼 수 없었다.
+  function untranslated(out, target) {
+    const o = String(out == null ? '' : out);
+    if (!o.trim()) return true;
+    if (MY_KO) return HANGUL.test(o);
+    const to = SCRIPT_OF[String(target || '').split('-')[0].toLowerCase()];
+    const han = (re) => re.source.includes('一');
+    const own = MY2 === 'ja' ? /[ぁ-ゖァ-ヺ]/ : MY_SCRIPT;
+    if (!own || (to && (to.source === own.source || (han(to) && han(own))))) return false;
+    return own.test(o);
   }
   // 언어 이름을 내 언어로(Intl). 한국어면 config.json 의 한국어 이름을 그대로.
   function langName(lang) {
@@ -110,6 +151,17 @@
     } catch {
       return lang.id;
     }
+  }
+  // 언어를 늘어놓을 때의 차례 — 보이는 글자(단추 글자·언어 이름)의 가나다·ABC 순. 어느 언어도 앞세우지 않는다(사용자 2026-12-23:
+  // 30개 언어는 모두 평등). 전에는 config.json 차례 그대로라 태국어가 늘 맨 앞이고, 한국어가 아닌 사용자에게는 한국어가 맨 앞이었다.
+  function langsInOrder(list, shown) {
+    let cmp;
+    try {
+      cmp = new Intl.Collator(MY).compare;
+    } catch {
+      cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    }
+    return list.slice().sort((a, b) => cmp(shown(a), shown(b)));
   }
   // 언어 단추 글자. 한국어면 '태·미·중', 다른 언어면 'TH·EN·ZH'(한국어 줄임말은 다른 나라 사람이 못 읽는다).
   // 한국어가 아니면 언어 코드. 지역이 붙은 코드는 3글자로(zh-TW → ZHT) — 'ZH-TW' 는 30px 동그라미에서 두 줄로 갈렸다.
@@ -521,31 +573,40 @@
     // 입력칸의 한국어를 바꿀 언어('번역' 단추를 누르면 펼쳐지는 줄). id·mt = 구글 번역 언어 코드(mt 가 다르면 mt 로
     // 번역), label = 단추 글자 하나, glossary = th-korean-glossary 저장소의 '한국어=그 언어' 파일(있으면 먼저 본다).
     // config.json 과 같은 목록 — 처음 깐 브라우저의 첫 페이지와 처음 깐 번역 도우미는 원격 설정을 받기 전에 이 값을 쓴다
-    // (2026-11-04 예전 7개 그대로라 첫 화면에 언어 7개, 언어별 용어집 없음).
+    // (2026-11-04 예전 7개 그대로라 첫 화면에 언어 7개, 언어별 용어집 없음. 2026-12-23 에도 23개뿐이라 이탈리아어·대만 중국어·
+    // 말레이어·필리핀어·크메르어·라오어·미얀마어가 첫 페이지에 없었다 — 이제 tests/config.test.js 가 두 목록이 같은지 본다).
+    // 차례는 단추 글자의 가나다순이다. 어느 언어도 앞세우지 않는다(사용자 2026-12-23: 30개 언어는 모두 평등).
     languages: [
-      { id: 'th', label: '태', name: '태국어', mt: 'th', chip: '→ ไทย', glossary: 'glossary-th-krdict.txt', reverse: 'reverse-th.txt', reverseKo: 'reverse-th-ko.txt' },
-      { id: 'en', label: '미', name: '영어', mt: 'en', chip: '→ EN', glossary: 'glossary-en.txt', reverse: 'reverse-en.txt', toKo: false },
-      { id: 'zh', label: '중', name: '중국어', mt: 'zh-CN', chip: '→ 中文', glossary: 'glossary-zh.txt', reverse: 'reverse-zh.txt', reverseKo: 'reverse-zh-ko.txt' },
-      { id: 'hi', label: '힌', name: '힌디어', mt: 'hi', chip: '→ हिन्दी', glossary: 'glossary-hi.txt' },
-      { id: 'es', label: '스', name: '스페인어', mt: 'es', chip: '→ ES', glossary: 'glossary-es.txt', reverse: 'reverse-es.txt', reverseKo: 'reverse-es-ko.txt' },
-      { id: 'ar', label: '아', name: '아랍어', mt: 'ar', chip: '→ العربية', glossary: 'glossary-ar.txt', reverse: 'reverse-ar.txt', reverseKo: 'reverse-ar-ko.txt' },
-      { id: 'fr', label: '프', name: '프랑스어', mt: 'fr', chip: '→ FR', glossary: 'glossary-fr.txt', reverse: 'reverse-fr.txt', reverseKo: 'reverse-fr-ko.txt' },
-      { id: 'bn', label: '벵', name: '벵골어', mt: 'bn', chip: '→ বাংলা', glossary: 'glossary-bn.txt' },
-      { id: 'pt', label: '포', name: '포르투갈어', mt: 'pt', chip: '→ PT', glossary: 'glossary-pt.txt' },
-      { id: 'ru', label: '러', name: '러시아어', mt: 'ru', chip: '→ RU', glossary: 'glossary-ru.txt', reverse: 'reverse-ru.txt', reverseKo: 'reverse-ru-ko.txt' },
-      { id: 'ur', label: '우', name: '우르두어', mt: 'ur', chip: '→ اردو', glossary: 'glossary-ur.txt' },
-      { id: 'id', label: '인', name: '인도네시아어', mt: 'id', chip: '→ ID', glossary: 'glossary-id.txt', reverse: 'reverse-id.txt', reverseKo: 'reverse-id-ko.txt' },
-      { id: 'de', label: '독', name: '독일어', mt: 'de', chip: '→ DE', glossary: 'glossary-de.txt' },
-      { id: 'ja', label: '일', name: '일본어', mt: 'ja', chip: '→ 日本語', glossary: 'glossary-ja.txt', reverse: 'reverse-ja.txt', reverseKo: 'reverse-ja-ko.txt' },
-      { id: 'mr', label: '마', name: '마라티어', mt: 'mr', chip: '→ मराठी', glossary: 'glossary-mr.txt' },
-      { id: 'te', label: '텔', name: '텔루구어', mt: 'te', chip: '→ తెలుగు', glossary: 'glossary-te.txt' },
-      { id: 'tr', label: '터', name: '튀르키예어', mt: 'tr', chip: '→ TR', glossary: 'glossary-tr.txt' },
-      { id: 'ta', label: '타', name: '타밀어', mt: 'ta', chip: '→ தமிழ்', glossary: 'glossary-ta.txt' },
       { id: 'yue', label: '광', name: '광둥어', mt: 'yue', chip: '→ 粵語', glossary: 'glossary-yue.txt' },
-      { id: 'vi', label: '베', name: '베트남어', mt: 'vi', chip: '→ VI', glossary: 'glossary-vi.txt', reverse: 'reverse-vi.txt', reverseKo: 'reverse-vi-ko.txt' },
-      { id: 'he', label: '이', name: '히브리어', mt: 'he', chip: '→ עברית', glossary: 'glossary-he.txt' },
-      { id: 'pl', label: '폴', name: '폴란드어', mt: 'pl', chip: '→ PL', glossary: 'glossary-pl.txt' },
+      { id: 'zh-TW', label: '대', name: '중국어(번체·대만)', mt: 'zh-TW', chip: '→ 繁體中文', glossary: 'glossary-zh-TW.txt' },
+      { id: 'de', label: '독', name: '독일어', mt: 'de', chip: '→ DE', glossary: 'glossary-de.txt' },
+      { id: 'lo', label: '라', name: '라오어', mt: 'lo', chip: '→ ລາວ', glossary: 'glossary-lo.txt' },
+      { id: 'ru', label: '러', name: '러시아어', mt: 'ru', chip: '→ RU', glossary: 'glossary-ru.txt', glossaryF: 'glossary-ru-f.txt', reverse: 'reverse-ru.txt', reverseKo: 'reverse-ru-ko.txt' },
+      { id: 'mr', label: '마', name: '마라티어', mt: 'mr', chip: '→ मराठी', glossary: 'glossary-mr.txt', glossaryF: 'glossary-mr-f.txt' },
+      { id: 'ms', label: '말', name: '말레이어', mt: 'ms', chip: '→ MS', glossary: 'glossary-ms.txt' },
       { id: 'mn', label: '몽', name: '몽골어', mt: 'mn', chip: '→ МОН', glossary: 'glossary-mn.txt', reverse: 'reverse-mn.txt', reverseKo: 'reverse-mn-ko.txt' },
+      { id: 'en', label: '미', name: '영어', mt: 'en', chip: '→ EN', glossary: 'glossary-en.txt', reverse: 'reverse-en.txt', toKo: false },
+      { id: 'my', label: '미얀', name: '미얀마어', mt: 'my', chip: '→ မြန်မာ', glossary: 'glossary-my.txt' },
+      { id: 'vi', label: '베', name: '베트남어', mt: 'vi', chip: '→ VI', glossary: 'glossary-vi.txt', reverse: 'reverse-vi.txt', reverseKo: 'reverse-vi-ko.txt' },
+      { id: 'bn', label: '벵', name: '벵골어', mt: 'bn', chip: '→ বাংলা', glossary: 'glossary-bn.txt' },
+      { id: 'es', label: '스', name: '스페인어', mt: 'es', chip: '→ ES', glossary: 'glossary-es.txt', glossaryF: 'glossary-es-f.txt', reverse: 'reverse-es.txt', reverseKo: 'reverse-es-ko.txt' },
+      { id: 'ar', label: '아', name: '아랍어', mt: 'ar', chip: '→ العربية', glossary: 'glossary-ar.txt', glossaryF: 'glossary-ar-f.txt', reverse: 'reverse-ar.txt', reverseKo: 'reverse-ar-ko.txt' },
+      { id: 'ur', label: '우', name: '우르두어', mt: 'ur', chip: '→ اردو', glossary: 'glossary-ur.txt', glossaryF: 'glossary-ur-f.txt' },
+      { id: 'he', label: '이', name: '히브리어', mt: 'he', chip: '→ עברית', glossary: 'glossary-he.txt', glossaryF: 'glossary-he-f.txt' },
+      { id: 'it', label: '이탈', name: '이탈리아어', mt: 'it', chip: '→ IT', glossary: 'glossary-it.txt', glossaryF: 'glossary-it-f.txt' },
+      { id: 'id', label: '인', name: '인도네시아어', mt: 'id', chip: '→ ID', glossary: 'glossary-id.txt', reverse: 'reverse-id.txt', reverseKo: 'reverse-id-ko.txt' },
+      { id: 'ja', label: '일', name: '일본어', mt: 'ja', chip: '→ 日本語', glossary: 'glossary-ja.txt', reverse: 'reverse-ja.txt', reverseKo: 'reverse-ja-ko.txt' },
+      { id: 'zh', label: '중', name: '중국어', mt: 'zh-CN', chip: '→ 中文', glossary: 'glossary-zh.txt', reverse: 'reverse-zh.txt', reverseKo: 'reverse-zh-ko.txt' },
+      { id: 'km', label: '캄', name: '크메르어(캄보디아)', mt: 'km', chip: '→ ខ្មែរ', glossary: 'glossary-km.txt' },
+      { id: 'ta', label: '타', name: '타밀어', mt: 'ta', chip: '→ தமிழ்', glossary: 'glossary-ta.txt' },
+      { id: 'th', label: '태', name: '태국어', mt: 'th', chip: '→ ไทย', glossary: 'glossary-th-krdict.txt', reverse: 'reverse-th.txt', reverseKo: 'reverse-th-ko.txt' },
+      { id: 'tr', label: '터', name: '튀르키예어', mt: 'tr', chip: '→ TR', glossary: 'glossary-tr.txt' },
+      { id: 'te', label: '텔', name: '텔루구어', mt: 'te', chip: '→ తెలుగు', glossary: 'glossary-te.txt' },
+      { id: 'pt', label: '포', name: '포르투갈어', mt: 'pt', chip: '→ PT', glossary: 'glossary-pt.txt', glossaryF: 'glossary-pt-f.txt' },
+      { id: 'pl', label: '폴', name: '폴란드어', mt: 'pl', chip: '→ PL', glossary: 'glossary-pl.txt', glossaryF: 'glossary-pl-f.txt' },
+      { id: 'fr', label: '프', name: '프랑스어', mt: 'fr', chip: '→ FR', glossary: 'glossary-fr.txt', glossaryF: 'glossary-fr-f.txt', reverse: 'reverse-fr.txt', reverseKo: 'reverse-fr-ko.txt' },
+      { id: 'tl', label: '필', name: '필리핀어', mt: 'tl', chip: '→ FIL', glossary: 'glossary-tl.txt' },
+      { id: 'hi', label: '힌', name: '힌디어', mt: 'hi', chip: '→ हिन्दी', glossary: 'glossary-hi.txt', glossaryF: 'glossary-hi-f.txt' },
     ],
     // 무료 번역 주소를 써 보는 차례: gtx(translate_a/single), dict(translate_a/t)
     // near: 구글이 막혔고 크롬 내장 번역기에 그 언어가 없을 때 내가 쓴 말을 대신 옮길 가까운 언어(1.37.2)
@@ -612,39 +673,130 @@
     // 제목 칸이 없으면 titleParam ''). 다 채운 주소가 maxUrl 글자를 넘으면 본문은 복사해 두고 빈 글 화면만 연다.
     report: { url: 'https://github.com/wotjq2/th-korean/issues/new', titleParam: 'title', bodyParam: 'body', maxUrl: 7000 },
     // 말투(1.37.0) — speechTranslate 위 설명. config.json speech 로 언어·신호·뗄 부름말을 바꾼다(심사 없이).
+    // 쓰는 사람의 언어는 30개 모두 같은 길(2026-12-24) — 그 전에는 한국어로 쓴 말만 말투·성별·웃음을 살렸다.
     speech: {
+      // 쓴 말의 말투 알아보기: 언어마다 [높임, 편한 말]. '|' 로 이은 낱말(앞뒤가 글자가 아닐 때, 대소문자 안 가림) 또는 '=' 로 시작하는
+      // 정규식. 둘 다 있거나 둘 다 없으면 모름. 한국어는 받침을 봐야 해서 koSpeechKind 가 따로, 영어는 말투가 갈리지 않는다.
+      // 자막·메신저 사람 번역 짝(원문·번역 모두 말투가 드러난 줄)으로 확인한 표다(.dev-tools/autolearn/review/speech).
+      kind: {
+        ja: [
+          '=(?:です|ます|ません|ました|でした|ください|下さい|でしょう|ございます|ましょう)(?:か|ね|よ|よね|けど|が|から)?[。！!？?…～~\\s]*$',
+          '=(?<!です|ます|ません|でした|ました|ください|下さい|でしょう|ましょう)(?<!(?:です|ます|ません|でした|ました|ください|下さい|でしょう|ましょう)(?:か|ね|よ|よね|けど|が|から))(?:だ|だよ|だね|だろ|だろう|だな|よ|ぞ|ぜ|の|んだ|ない|じゃん|[たるうけろなねかい])[。！!？?…～~\\s]*$',
+        ],
+        de: ['=(?<=[\\p{L},] )(?:Sie|Ihnen|Ihr(?:e[mnrs]?)?)(?![\\p{L}\\p{M}])', 'du|dich|dir|dein|deine|deinen|deinem|deiner|deines'],
+        fr: ['vous|votre|vos', "=(?<![\\p{L}\\p{M}])(?:[tT](?:u|e|oi|on|a|es)(?![\\p{L}\\p{M}])|[tT]['’](?=\\p{L}))"],
+        es: ['usted|disculpe|perdone|oiga', 'tú|te|ti|contigo|tu|tus|vos'],
+        it: ['=(?<=[\\p{L},] )(?:Lei|Le|La|Suo|Sua|Suoi|Sue)(?![\\p{L}\\p{M}])|(?<![\\p{L}\\p{M}])(?:[sS]cusi|[sS]enta|[sS]ignore|[sS]ignora)(?![\\p{L}\\p{M}])', 'tu|te|ti|tuo|tua|tuoi|tue'],
+        pt: ['o senhor|a senhora|do senhor|da senhora|ao senhor|à senhora', 'tu|te|ti|contigo|teu|tua|teus|tuas|cê|vc'],
+        ru: ['вы|вас|вам|вами|ваш|ваша|ваше|ваши|вашего|вашей|вашему|вашим|ваших|вашу', 'ты|тебя|тебе|тобой|твой|твоя|твоё|твое|твои|твоего|твоей|твоему|твоим|твоих|твою'],
+        pl: ['pan|pani|pana|panu|panią|panem|państwo|państwa|państwu', 'ty|cię|ci|ciebie|tobie|tobą|twój|twoja|twoje|twoją|twojego|twojej|twoim|twoich|twoi'],
+        tr: ['=(?<![\\p{L}\\p{M}])(?:[sS]iz(?:i|e|in|den|inle)?|[eE]fendim)(?![\\p{L}\\p{M}])|\\p{L}(?:ınız|iniz|unuz|ünüz)(?![\\p{L}\\p{M}])', 'sen|seni|sana|senin|senden|seninle'],
+        hi: ['आप|आपको|आपका|आपकी|आपके|आपसे|आपने|कृपया', 'तुम|तुम्हें|तुमको|तुम्हारा|तुम्हारी|तुम्हारे|तुमसे|तुमने|तू|तुझे|तुझको|तेरा|तेरी|तेरे|तुझसे|तूने'],
+        ur: ['آپ|آپکو|آپکا|آپکی|آپکے', 'تم|تمہیں|تمہارا|تمہاری|تمہارے|تو|تجھے|تیرا|تیری|تیرے'],
+        bn: ['আপনি|আপনার|আপনাকে|আপনারা|আপনাদের', 'তুমি|তোমার|তোমাকে|তুই|তোর|তোকে'],
+        mr: ['तुम्ही|तुम्हाला|आपण|आपले|आपली|आपला|तुमचा|तुमची|तुमचे|तुमच्या', 'तू|तुला|तुझा|तुझी|तुझे|तुझ्या'],
+        ta: ['நீங்கள்|நீங்க|உங்கள்|உங்களுக்கு|உங்களை|உங்க', 'நீ|உன்|உனக்கு|உன்னை|உன்னுடைய|உன்னோட'],
+        te: ['మీరు|మీ|మీకు|మిమ్మల్ని', 'నువ్వు|నీ|నీకు|నిన్ను|నీవు'],
+        mn: ['та|танд|таны|таныг|танаас|тантай', 'чи|чамд|чиний|чамайг|чамаас|чамтай'],
+        id: ['anda|bapak|ibu|pak|bu|tuan|nyonya', 'kamu|kau|lu|lo|elo|gue|gw|kmu'],
+        ms: ['anda|encik|puan|tuan|cik', 'kau|awak|engkau|kamu'],
+        tl: ['po|opo|ho', 'ka|ikaw|mo|iyo|iyong'],
+        vi: ['quý khách|dạ|ạ|thưa', 'mày|tao|cậu|tớ|mầy'],
+        th: ['=ครับ|คับ|ค่ะ|คะ(?![ก-๙])|ท่าน', '=มึง|เอ็ง|ว่ะ|วะ(?![ก-๙])'],
+        lo: ['=ທ່ານ|ເຈົ້າ', '=ມຶງ'],
+        km: ['=លោក|បាទ|ចាស', '=ឯង|ហែង|អញ'],
+        my: ['=ခင်ဗျား?|ရှင့်|ပါ(?:တယ်|မယ်|ဘူး|သလား)', '=မင်း|နင်'],
+        zh: ['=您', ''],
+        'zh-TW': ['=您', ''],
+        yue: ['=您', ''],
+        ar: ['حضرتك|سيادتك|فضلك', ''],
+      },
       female: {
         cue: '(여자) ',
         enCue: '(Woman) ',
         langs: ['es', 'pt', 'fr', 'it', 'ru', 'pl', 'he', 'ar', 'hi', 'ur', 'mr'],
         swap: { my: [['ကျွန်တော်', 'ကျွန်မ'], ['ခင်ဗျာ', 'ရှင်']], km: [['បាទ', 'ចាស']] },
       },
-      // 높임·반말(2026-11-25 시험 200줄): 이 12개 언어는 신호를 붙이면 높임 틀림이 힌디어 27 → 3, 우르두어 30 → 5, 몽골어 22 → 1,
-      // 프랑스어 17 → 1, 러시아어 12 → 0줄. 구글은 이 언어들을 원래 영어를 거쳐 옮긴다(바로·영어 거쳐 결과가 같았다). 일본어는
-      // 한국어에서 바로가 뜻이 낫고(영어 거치면 0.43 → 0.34), 텔루구어·말레이어는 신호가 안 먹어서 뺐다.
+      // 높임·반말. 먼저 그냥 옮겨 보고 말투가 맞으면 그대로, 아니면 영어로 옮긴 말에 신호(cue)를 붙여 다시 묻고 부름말을 뗀다. 신호가 여럿이면
+      // 반대 말투가 아닌 답이 나올 때까지 차례로. 2026-12-24 사람 번역 짝 1만 줄(쓰는 말 26개 × 받는 말 22개)로 다시 재서 고른 목록이다:
+      //  높임 맞음(그냥 → 이 길) 독 58→84 프 70→88 러 66→88 힌 84→91 벵 82→91 인니 73→84 몽 64→85 마라티 79→89 우르두 74→84 튀르키예 51→87
+      //  한국어 78→92 일본어 87→94. 말레이·미얀마·타갈로그·베트남·텔루구는 신호가 안 먹고, 폴란드·포르투갈어는 상대의 성별이 드러나 뺐다.
+      //  반말 맞음 독 66→93 프 52→94 러 70→93 힌 42→93 벵 32→82 인니 47→84 몽 54→86 마라티 47→80 우르두 38→80 타밀 14→45 텔루구 20→70
+      //  말레이 34→68. 튀르키예·폴란드·포르투갈·타갈로그·미얀마어는 그냥 옮겨도 이미 반말·보통 말이고, 한국어·일본어로는 사람 번역도 대개 높임이라 뺐다.
       polite: {
         cue: 'Sir, ',
-        langs: ['hi', 'es', 'fr', 'bn', 'ru', 'ur', 'id', 'de', 'mr', 'mn', 'it', 'ta'],
+        langs: ['hi', 'es', 'fr', 'bn', 'ru', 'ur', 'id', 'de', 'mr', 'mn', 'it', 'ta', 'tr', 'ja', 'ko'],
+        // 말끝마다 높임·낮춤을 골라야 하는 말 — 쓴 말의 말투를 모르면(영어 등) 높임으로 본다(그냥 옮기면 '영화를 보러 갔다' 같은 글말이 나온다)
+        always: ['ko', 'ja'],
+        skip: [], // 신호를 쓰지 않을 짝('ko>ja' 꼴)
         strip: {
-          hi: ['सर'], es: ['Señor'], fr: ['Monsieur'], bn: ['স্যার'], ru: ['Сэр'], ur: ['جناب', 'سر'], id: ['Pak', 'Tuan'],
-          de: ['Mein Herr', 'Herr', 'Sir'], mr: ['साहेब', 'सर'], mn: ['Эрхэм ээ', 'Эрхэм'], it: ['Signore'], ta: ['ஐயா', 'சார்'],
+          hi: ['सर', 'महोदय', 'श्रीमान'], es: ['Señor'], fr: ['Monsieur'], bn: ['স্যার', 'মহাশয়', 'জনাব'], ru: ['Сэр', 'Господин', 'Господа'], ur: ['جناب', 'سر', 'صاحب'],
+          id: ['Pak', 'Tuan', 'Bapak'], de: ['Mein Herr', 'Herr', 'Sir'], mr: ['साहेब', 'सर', 'महोदय', 'महाराज'],
+          mn: ['Эрхэм ээ', 'Эрхэм', 'Ноёнтон минь', 'Ноёнтон', 'Ноёнтоон', 'Ноён'], it: ['Signore'], ta: ['ஐயா', 'அய்யா', 'சார்'],
+          tr: ['Efendim', 'Beyefendi', 'Bayım', 'Hocam'], ja: ['先生', 'サー'], ko: ['선생님', '사장님'],
         },
       },
       casual: {
         cue: 'Hey buddy, ',
-        langs: ['hi', 'es', 'fr', 'bn', 'ru', 'ur', 'id', 'de', 'mr', 'mn', 'it', 'ta'],
+        // 'Hey buddy, ' 로 반말이 잘 안 나오는 언어의 다른 신호(차례로)
+        cues: {
+          hi: ['Hey buddy, ', 'Hey kid, '], ur: ['Hey buddy, ', 'Hey kid, ', 'Son, '], bn: ['Hey buddy, ', 'Hey kid, '], mr: ['Hey buddy, ', 'Hey kid, '],
+          mn: ['Hey buddy, ', 'My child, '], id: ['Hey buddy, ', 'Hey kid, '], ta: ['Son, ', 'Hey kid, '], te: ['Son, ', 'Hey kid, '], ms: ['Son, ', 'My child, '],
+        },
+        langs: ['hi', 'es', 'fr', 'bn', 'ru', 'ur', 'id', 'de', 'mr', 'mn', 'it', 'ta', 'te', 'ms'],
         strip: {
-          hi: ['अरे दोस्त', 'अरे यार'], es: ['Hola amigo', 'Oye amigo', 'Hey amigo', 'Oye, amigo'], fr: ['Hé mon pote', 'Hey mon pote', 'Salut mon pote'],
-          bn: ['আরে দোস্ত', 'আরে বন্ধু', 'ওহে বন্ধু', 'ওরে দোস্ত'], ru: ['Эй, приятель', 'Привет, приятель'], ur: ['ارے دوست', 'ارے یار'],
-          id: ['Hai sobat', 'Hei sobat', 'Hei kawan', 'Hai kawan'], de: ['Hey Kumpel'], mr: ['अरे मित्रा', 'अहो मित्रा'],
-          mn: ['Хөөе найзаа', 'Хөөе, найз аа', 'Хөөе'], it: ['Ehi amico'], ta: ['ஏய் நண்பா', 'ஹாய் நண்பா', 'ஏய் நண்பரே', 'நண்பரே'],
+          hi: ['अरे दोस्त', 'अरे यार', 'हे दोस्त', 'अरे बच्चे', 'हे बच्चे', 'अरे बच्चा'],
+          es: ['Hola amigo', 'Oye amigo', 'Hey amigo', 'Oye, amigo', 'Eh, amigo'],
+          fr: ['Hé mon pote', 'Hey mon pote', 'Salut mon pote', 'Hé, mon pote'],
+          bn: ['আরে দোস্ত', 'আরে বন্ধু', 'ওহে বন্ধু', 'ওরে দোস্ত', 'ওহে দোস্ত', 'হে বন্ধু', 'আরে বাচ্চা', 'হেই বাচ্চা', 'ওহে বাচ্চা', 'আরে খোকা', 'আরে বাছা', 'হে বাছা', 'হে শিশু', 'আরে বাচ্ছা', 'আরে ছেলে', 'এই বাচ্চা'],
+          ru: ['Эй, приятель', 'Привет, приятель', 'Эй, дружище', 'Привет, дружище', 'Привет, друг', 'Эй, чувак'],
+          ur: ['ارے دوست', 'ارے یار', 'ارے بچے', 'ارے بچہ', 'ارے بچو', 'بیٹا', 'بیٹے'],
+          id: ['Hai sobat', 'Hei sobat', 'Hei kawan', 'Hai kawan', 'Hei, sobat', 'Hei nak', 'Hai nak', 'Hei, nak'],
+          de: ['Hey Kumpel', 'Hey, Kumpel', 'Hallo Kumpel'], it: ['Ehi amico', 'Ciao amico', 'Ehi, amico'],
+          mr: ['अरे मित्रा', 'अहो मित्रा', 'मित्रा', 'अरे मुला', 'अहो मुला', 'अरे बाळा', 'अरे पोरी', 'अरे मुल'],
+          mn: ['Хөөе найзаа', 'Хөөе, найз аа', 'Хөөе найз аа', 'Хөөе анд минь', 'Хөөе анд аа', 'Найз минь', 'Хөөе', 'Миний хүүхэд', 'Хүүхэд минь', 'Хүү минь', 'Үр минь'],
+          ta: ['ஏய் நண்பா', 'ஹாய் நண்பா', 'ஏய் நண்பரே', 'நண்பரே', 'மகனே', 'மகன்', 'ஏய் குழந்தை', 'ஏய் குட்டியே', 'ஏய் குட்டி'],
+          te: ['కొడుకు', 'కొడుకా', 'కుమారా', 'కుమారుడా', 'నాయనా', 'బాబు', 'హే పిల్లా', 'హే కిడ్', 'హే మిత్రమా'],
+          ms: ['Nak', 'Anak lelaki', 'Anakku', 'Anak saya', 'Anak'],
         },
       },
-      // 웃음 ㅋㅋ·ㅎㅎ → 그 언어 사람들이 치는 웃음. 태국어는 대화 엔진이 따로(하하 → 555). 없는 언어는 예전처럼(하하 → 구글)
+      // 웃음 ㅋㅋ·555·jajaja → 그 언어 사람들이 치는 웃음(한국어로 쓴 태국어는 대화 엔진이 따로 555). 표에 없는 언어는 번역기에 맡긴다
       laugh: {
         en: 'lol', es: 'jajaja', pt: 'kkkk', fr: 'mdr', it: 'ahah', de: 'haha', ru: 'ахах', pl: 'haha', tr: 'ahah',
         ja: 'www', zh: '哈哈', 'zh-TW': '哈哈', yue: '哈哈', id: 'wkwk', ms: 'haha', vi: 'haha', tl: 'haha', lo: '555',
-        ar: 'ههههه', he: 'חחח', mn: 'хаха',
+        ar: 'ههههه', he: 'חחח', mn: 'хаха', ko: 'ㅋㅋㅋ', th: '555', km: 'ហាហា', my: 'ဟားဟား',
+        hi: 'हाहा', mr: 'हाहा', bn: 'হাহা', ta: 'ஹாஹா', te: 'హాహా', ur: 'ہاہاہا',
+      },
+      // 쓰는 사람의 웃음(정규식, 줄 맨 앞·맨 뒤·줄 전체일 때만). any = 어느 언어에서나 쓰는 것. 태국·라오의 555 는 값·번호 뒤에 온 것은 빼고.
+      laughIn: {
+        any: '(?:h[aei]){2,}h?|x[d]+',
+        en: 'lo+l|lmao|rofl',
+        ko: '[ㅋㅎ]{2,}(?:\\s*[ㅋㅎ])*',
+        ja: '(?<![a-z.])[wｗ]{2,}(?![a-z.])|[（(]笑[)）]|(?<![大微苦爆失冷嘲談一])笑+(?=[\\s。！!]*$)|(?:はは|ハハ|ふふ|フフ){1,}',
+        th: '(?<!(?:ราคา|เบอร์|โทร|ห้อง|เลข|ที่|สาย|รหัส|[\\d.,:/฿$-])\\s*)5{3,}\\+*(?!\\d)|(?:ฮ่า|ฮา){2,}ๆ*|ฮ่าๆ+',
+        lo: '(?<!(?:ລາຄາ|ເບີ|ໂທ|ຫ້ອງ|ເລກ|[\\d.,:/₭$-])\\s*)5{3,}\\+*(?!\\d)|(?:ຮ່າ|ຮາ|ຫ້າ){2,}ໆ*|ຮ່າໆ+',
+        km: '(?:ហា\\s?){2,}|(?:ហិ\\s?){2,}',
+        my: '(?:ဟား\\s?){2,}|(?:ဟီး\\s?){2,}|(?:ဟ){2,}(?![\\p{M}])',
+        zh: '(?:哈\\s?){2,}|(?:呵\\s?){2,}|(?:嘿\\s?){2,}|(?:嘻\\s?){2,}|23{3,}|h{3,}',
+        'zh-TW': '(?:哈\\s?){2,}|(?:呵\\s?){2,}|(?:嘿\\s?){2,}|(?:嘻\\s?){2,}|h{3,}',
+        yue: '(?:哈\\s?){2,}|(?:呵\\s?){2,}|(?:嘿\\s?){2,}|(?:嘻\\s?){2,}',
+        es: '(?:j[aeio]){2,}j?',
+        pt: 'k{3,}|(?:rs){2,}|(?<!\\d\\s?)rs|(?:hua){2,}',
+        fr: 'mdr+|ptdr+',
+        it: '(?:[ae]h){2,}',
+        ru: '(?:х[аеи]){2,}х?|а?х(?:ах)+а?|лол',
+        mn: '(?:х[аэи]){2,}х?',
+        tr: 'a?(?:sj|js|ks){2,}\\w*|(?:ah){2,}a?',
+        id: '(?:wk){2,}w?|awok\\w*',
+        vi: '(?:h[iíaàeê]){2,}|k{3,}',
+        he: 'ח{3,}',
+        ar: 'ه{3,}|(?:ها){2,}ه?',
+        ur: '(?:ہا\\s?){2,}ہ?|ہ{3,}|(?:ہی){2,}',
+        hi: '(?:हा\\s?){2,}|(?:हीही)+',
+        mr: '(?:हा\\s?){2,}|(?:हीही)+',
+        bn: '(?:হা\\s?){2,}|(?:হি){2,}|(?:হে){2,}',
+        ta: '(?:ஹா\\s?){2,}|(?:ஹி){2,}',
+        te: '(?:హా\\s?){2,}|(?:హి){2,}',
       },
       // 되돌려 보기(backCheck): 입력칸에서 구글로 옮긴 말을 내 언어로 다시 옮겨 안내에 붙인다
       backCheck: true,
@@ -666,16 +818,20 @@
       ['大麥克', '巨無霸'], ['麥當當', '麥當勞'], ['麦当当', '麦当劳'],
       // 대만말(민남어) 욕·속어
       // 睡懶覺(늦잠)은 그대로 — 懶覺 앞에 睡 가 있으면 늦잠이다.
-      ['(?<!睡)(?:懶|卵|懒)(?:覺|叫|鳥|觉|鸟)', '老二'], ['(?:懶|卵|懒)(?:趴|葩|脬)', '睪丸'],
-      ['(?:幹|姦|擊|干)你(?:娘|老師|老木|老母)的?', '他媽的'], ['看你娘的?', '他媽的'], ['幹(?=[，,!！？? ]|$)', '他媽的'],
-      // 홑 '你娘'(욕) — 뒤에 這·啦 같은 말이나 문장 끝이 올 때만(你娘在家嗎 '너희 엄마 집에 계셔?' 는 그대로)
-      ['(?<![他她我妳的])你娘(?=[這这啦咧嘞喔哦，,！!？? ]|$)', '他媽的'],
-      ['(?:靠|哭)(?:北|杯|夭|么|腰|邀)', '靠'], ['三小', '什麼鬼'], ['北七|北爛|北七仔', '白痴'],
-      ['(很|超|有夠|真)(?:機掰|雞掰|機歪|機八)', '$1討厭'], ['機掰|雞掰|機歪|機八', '王八蛋'],
+      // 睡個懶覺·補懶覺·간체 懒觉 도 늦잠이다(2026-12-23 자료 9백만 줄로 다시 잰 것 — 아래 줄들도 같다)
+      ['(?<![睡個个的長长補补])(?:懶|卵)(?:覺|叫|鳥|觉|鸟)', '老二'], ['(?:懶|卵|懒)(?:趴|葩|脬)', '睪丸'],
+      // 홑 幹 은 혼자 하는 말일 때만 욕 — 樹幹·能幹·有何貴幹？·不幹！(문장 끝 幹 1,350번 가운데 욕은 236번)
+      ['(?:幹|姦|擊|干)你(?:娘|老師|老木|老母)的?', '他媽的'], ['看你娘(?:的|(?=[咧啦！!]|$))', '他媽的'], ['(?<=^|[，,。！!？?…\\s])幹(?=[，,!！？?… ]|$)', '他媽的'],
+      // 홑 '你娘'(욕) — 뒤에 咧·嘞 가 오거나 그 말만 외칠 때(你娘啦！)(你娘這幾天好嗎 '너희 엄마 요즘 괜찮으셔?' 는 그대로)
+      ['(?<![他她我妳的])你娘(?=[咧嘞])|^你娘(?=[啦啊喔哦]?[！!。.…]*$)', '他媽的'],
+      // 可靠·停靠北邊·靠杯子 는 욕이 아니고, 第三小隊·三小時 은 수
+      ['(?<![可依停牢])(?:靠|哭)(?:北(?![子边邊走方部京岸美])|杯(?!子)|夭|么|腰|邀)', '靠'],
+      ['(?<![第十0-9])三小(?=[啦啊喔哦呀]?(?:[，,。.！!？?…、\\s]|$))', '什麼鬼'], ['北七|北爛|北七仔', '白痴'],
+      ['(很|超|有夠|真)(?:機掰|雞掰|機歪|機八(?![年月點点成個个十百千萬]))', '$1討厭'], ['機掰|雞掰|機歪|機八(?![年月點点成個个十百千萬])', '王八蛋'],
       ['母湯', '不行'], ['歹勢', '不好意思'], ['(?:甲|呷|吃)賽', '吃屎'], ['哩賀|哩厚', '你好'], ['醬子', '這樣子'],
       // 중국 인터넷 속어
-      ['草泥馬|草泥马|操你媽|操你妈|艹你妈', '他妈的'], ['(?:yyds|YYDS)', '最棒的'], ['绝绝子|絕絕子', '太绝了'],
-      ['(?<![0-9])666+(?![0-9])', '太厉害了'], ['老六', '阴险的家伙'], ['芭比[Qq]了', '完蛋了'], ['栓[Qq]', '谢谢你，无语了'],
+      ['(?:草泥馬|草泥马|操你媽|操你妈|艹你妈)的?', '操你媽的'], ['(?:yyds|YYDS)', '最棒的'], ['绝绝子|絕絕子', '太绝了'],
+      ['^(?:老铁|老鐵|兄弟|大佬|主播)?[，,\\s]*666+[啊呀哈哇了]*[！!。.…~\\s]*$', '太厉害了'], ['芭比[Qq]了', '完蛋了'], ['栓[Qq]', '谢谢你，无语了'],
     ],
   };
 
@@ -699,17 +855,22 @@
     ['ㅇㅈ', ' 인정 ', 'jamo'], ['ㄹㅇ', ' 진짜 ', 'jamo'], ['ㅅㄱ', ' 수고해 ', 'jamo'], ['ㅁㄹ', ' 몰라 ', 'jamo'], ['ㄷㄷ', ' 덜덜 ', 'jamo'],
     ['ㄱㄷ', ' 기다려 ', 'jamo'], ['ㅈㅂ', ' 제발 ', 'jamo'], ['ㅇㄷ', ' 어디 ', 'jamo'], ['ㅈㄴ', ' 정말 ', 'jamo'],
     // 줄임말(낱말 하나 전체일 때만)
-    ['넘', '너무'], ['넘넘', '너무너무'], ['넘나', '너무나'], ['낼', '내일'], ['담에', '다음에'], ['글구|그리구', '그리고'],
+    ['넘', '너무'], ['넘넘', '너무너무'], ['넘나(?!\\s?[봐보])', '너무나'],
+    // 낼 = 내일 은 말머리나 우리·나·오늘·그럼 … 뒤, 또는 바로 뒤가 아침·봐·만나 같은 말일 때만 — '만들어 낼 수 있어'·'돈을 낼 때'·'제가 낼게요' 의 낼 은 '내다'
+    ['(?<=^|[.!?,~]\\s*|(?<![가-힣])(?:그럼|그러면|근데|그런데|우리|우린|나|난|나는|저|전|저는|너|넌|너는|오늘|아니면|그리고|그래서|아마|아마도|혹시|엄마|아빠|형|누나|언니|오빠|우리는|다들|모두|이따|이따가|글구|그리구|응|네|넵|넹|아|어|오|야)\\s)낼(?![가-힣])(?!\\s?(?:수\\s?(?:있|없)|수[가는도밖]|거(?![기리])|건데|걸|것|게(?:요)?(?![가-힣])|겁|때|만[한큼]|줄\\s?(?:알|몰|아)|테|텐|돈|필요|생각|사람|준비|차례|형편|능력|마음|시간[을이]|방법|여유|이유|기회))', '내일', 'any'],
+    ['(?<![가-힣])(?<![을를]\\s)낼(?=\\s?(?:아침|저녁|밤|점심|새벽|오전|오후|몇\\s?시|봐|봬|뵐|뵈|봅|보자|보기|만나|일찍|출근|퇴근|쉬|모레|시간\\s?(?:돼|되|괜찮)|학교|놀|영화|비\\s?[온와올]|날씨|연락|전화할))', '내일', 'any'], ['담에', '다음에'], ['글구|그리구', '그리고'],
     ['왜케', '왜 이렇게'], ['첨', '처음'], ['첨에', '처음에'], ['첨엔', '처음엔'], ['첨부터', '처음부터'], ['쌤', '선생님'],
-    ['쫌', '좀'], ['마니', '많이'], ['머해|모해', '뭐 해'], ['머', '뭐'], ['머야|모야', '뭐야'], ['오키|오키오키', '오케이'],
-    ['넵|넹|넴', '네'], ['웅|엉', '응'], ['짱', '최고'], ['존맛|존맛탱|JMT|jmt', '정말 맛있어'], ['노잼', '재미없어'],
-    ['꿀잼|개꿀잼', '정말 재미있어'], ['졸귀|존귀', '정말 귀여워'], ['존나|졸라', '정말'], ['갠적으로', '개인적으로'],
+    ['쫌', '좀'], ['마니(?=\\s*(?:먹|드|사|보고|보내|주|줘|줬|웃|아프|아파|힘|배고|피곤|춥|추|덥|더|바쁘|바빠|좋|컸|크|자|잤|놀|했|하|해|왔|와|있|없|많|샀|벌|울|마시|마셔|마셨|기다|걱정|사랑|늦|달라|변했|예뻐|이뻐|부탁|고마|미안))', '많이'], ['머해|모해', '뭐 해'], ['머', '뭐'], ['머야|모야', '뭐야'], ['오키|오키오키', '오케이'],
+    ['넵|넹|넴', '네'], ['웅|엉', '응'], ['짱(?=\\s*(?:귀여|멋|예쁘|예뻐|이쁘|이뻐|재미|재밌|좋|맛있|잘|무서|웃겨|웃긴|많|크|커|싫|나빠))', '정말'], ['짱(?!나)', '최고'], ['짱나', '짜증 나', 'start'], ['존맛|존맛탱|JMT|jmt', '정말 맛있어'], ['노잼', '재미없어'],
+    ['꿀잼|개꿀잼', '정말 재미있어'], ['졸귀|존귀', '정말 귀여워'], 
+    // 존나 는 구글이 알아서 옮긴다(욕의 세기까지). 졸라 는 '목을 졸라'·이름 졸라(에밀 졸라)가 더 많다
+    ['(?<!(?:목|[을를]|에밀)\\s?)졸라(?=\\s+[가-힣])(?!\\s+(?:죽|살해|숨|기절|질식|버|대|사실))', '정말'], ['갠적으로', '개인적으로'],
     ['셤', '시험'], ['겜', '게임'],
     // 낱말 첫머리
     ['어케', '어떻게', 'start'], ['이쁘', '예쁘', 'start'], ['이뻐', '예뻐', 'start'], ['이쁜', '예쁜', 'start'], ['이쁨', '예쁨', 'start'],
     // 몇일 → 며칠 은 넣지 않는다: 바르게 고치면 구글이 일본어로 '数日'(며칠 동안)로 옮겼다 — 틀린 철자 '몇일' 을 더 잘 알아듣는다(2026-11-22).
     // 흔한 맞춤법 실수. 받침 ㄹ 뒤의 '께'(할께·줄께·먹을께·드릴께·보낼께) — 구글이 '께' 를 높임 조사로 읽는다.
-    [`(?<=[${KO_RIEUL}])께(?=요|[\\s.,!?~]|$)`, '게', 'any'], ['됬', '됐', 'any'], ['되요(?=[\\s.,!?~]|$)', '돼요', 'any'],
+    [`(?<=[${KO_RIEUL}])(?<![분님신자인원객생구료족민배람이모]들)께(?=요|[\\s.,!?~]|$)`, '게', 'any'], ['됬', '됐', 'any'], ['되요(?=[\\s.,!?~]|$)', '돼요', 'any'],
     ['되서(?![가-힣])', '돼서', 'any'],
   ];
   // 구글이 옮긴 한국어 다듬기(koPost, 1.37.8) — 영상 자막·화면 자막·메신저·번역 도우미(LINE·실시간 자막)처럼 사람이 하는 말에만
@@ -726,7 +887,8 @@
   };
   const KO_NO_FINAL = koSyllables((j) => j === 0); // 받침 없는 글자(가·나·해…)
   const KO_SS_FINAL = koSyllables((j) => j === 20); // 받침 ㅆ(했·있·겠·갔·됐…)
-  const KO_END = '(?=[\\s.,!?？…~"”\')]|$)'; // 말끝 뒤
+  // 말끝 뒤. 따옴표로 옮긴 말("모른다"고 말했다)의 끝은 그대로 둔다 — '"몰라"고' 가 되었다(2026-12-24).
+  const KO_END = '(?=[\\s.,!?？…~"”\')]|$)(?!["”\'’]\\s?(?:고|며|면서|는|란)(?![가-힣]))';
   const KO_VERB_I = '(?<!(?<![가-힣])(?:보|모|죽|먹|속|붙|높|줄|쌓|섞|늘|끼|기울|움직|것))'; // 보이다·죽이다 같은 움직씨와 홀로 쓴 '것이다' 의 '이다' 는 빼고
   const KO_BIEUP = '춥:추워 덥:더워 쉽:쉬워 어렵:어려워 무섭:무서워 귀엽:귀여워 가볍:가벼워 무겁:무거워 아름답:아름다워 반갑:반가워 고맙:고마워 즐겁:즐거워 부럽:부러워 더럽:더러워 시끄럽:시끄러워 맵:매워 뜨겁:뜨거워 차갑:차가워 외롭:외로워 괴롭:괴로워 두렵:두려워 아깝:아까워 가깝:가까워 어둡:어두워 싱겁:싱거워 간지럽:간지러워 부끄럽:부끄러워 자랑스럽:자랑스러워 놀랍:놀라워 새롭:새로워 지겹:지겨워'; // ㅂ 불규칙 줄기:해요 꼴
   const KO_POST_DEFAULT = [
@@ -902,7 +1064,7 @@
     }
     if (!out.length) return RC_DEFAULT.languages;
     // 태국어는 쇼핑몰·메신저·태국어 페이지가 기대어 있어 늘 둔다.
-    if (!out.some((l) => l.id === 'th')) out.unshift(RC_DEFAULT.languages[0]);
+    if (!out.some((l) => l.id === 'th')) out.push(RC_DEFAULT.languages.find((l) => l.id === 'th'));
     return out;
   }
 
@@ -1012,6 +1174,7 @@
       subPrep: rcSubPrep(j.subPrep),
       koPrep: rcKoPrep(j.koPrep),
       koPost: rcKoPost(j.koPost),
+      post: rcPost(j.post), // 번역 다듬기 표 — 한국어(koPost)와 같은 일을 모든 내 언어에서
       receive: rcReceive(j.receive),
       learn: rcReceive(j.learn, true), // 배운 말 표 — 꼴은 receive 와 같고, 내 언어 자리의 '*' 은 모든 내 언어 공통
       report: rcReport(j.report),
@@ -1033,7 +1196,7 @@
     const o = s && typeof s === 'object' && !Array.isArray(s) ? s : {};
     const str = (x, d) => (typeof x === 'string' && x.length <= 24 && !/[\n<>]/.test(x) ? x : d);
     const langs = (x, d) => (Array.isArray(x) ? x.filter((c) => typeof c === 'string' && RC_LANG.test(c)).slice(0, 40) : d);
-    const words = (x) => (Array.isArray(x) ? x.filter((w) => typeof w === 'string' && w && w.length <= 40).slice(0, 12) : null);
+    const words = (x) => (Array.isArray(x) ? x.filter((w) => typeof w === 'string' && w && w.length <= 40).slice(0, 40) : null);
     const pairs = (x) =>
       Array.isArray(x) ? x.filter((p) => Array.isArray(p) && typeof p[0] === 'string' && p[0] && p[0].length <= 40 && typeof p[1] === 'string' && p[1].length <= 40).slice(0, 20) : null;
     const byLang = (x, d, fn) => {
@@ -1045,6 +1208,9 @@
       }
       return out;
     };
+    // 언어마다 다른 신호({ te: ['Son, ', 'Hey kid, '] }) · 신호를 쓰지 않을 짝('ko>ja')
+    const cues = (x, d) => byLang(x, d || {}, (w) => (Array.isArray(w) ? w.map((c) => str(c, '')).filter(Boolean).slice(0, 4) : null));
+    const pairIds = (x, d) => (Array.isArray(x) ? x.filter((v) => typeof v === 'string' && /^[\w-]{2,10}>[\w-]{2,10}$/.test(v)).slice(0, 60) : d);
     const f = o.female && typeof o.female === 'object' ? o.female : {};
     const p = o.polite && typeof o.polite === 'object' ? o.polite : {};
     const c = o.casual && typeof o.casual === 'object' ? o.casual : {};
@@ -1055,9 +1221,11 @@
         langs: langs(f.langs, D.female.langs),
         swap: byLang(f.swap, D.female.swap, pairs),
       },
-      polite: { cue: str(p.cue, D.polite.cue), langs: langs(p.langs, D.polite.langs), strip: byLang(p.strip, D.polite.strip, words) },
-      casual: { cue: str(c.cue, D.casual.cue), langs: langs(c.langs, D.casual.langs), strip: byLang(c.strip, D.casual.strip, words) },
+      kind: { ...D.kind, ...byLang(o.kind, {}, (v) => (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'string' && x.length <= 1500) ? v : null)) },
+      polite: { cue: str(p.cue, D.polite.cue), cues: cues(p.cues, D.polite.cues), langs: langs(p.langs, D.polite.langs), always: langs(p.always, D.polite.always), skip: pairIds(p.skip, D.polite.skip), strip: byLang(p.strip, D.polite.strip, words) },
+      casual: { cue: str(c.cue, D.casual.cue), cues: cues(c.cues, D.casual.cues), langs: langs(c.langs, D.casual.langs), always: langs(c.always, []), skip: pairIds(c.skip, D.casual.skip || []), strip: byLang(c.strip, D.casual.strip, words) },
       laugh: byLang(o.laugh, D.laugh, (w) => (typeof w === 'string' && w.length <= 12 && !/[\n<>]/.test(w) ? w : null)),
+      laughIn: { ...D.laughIn, ...byLang(o.laughIn, {}, (v) => (typeof v === 'string' && v.length <= 300 ? v : null)) },
       backCheck: typeof o.backCheck === 'boolean' ? o.backCheck : D.backCheck,
     };
   }
@@ -1136,6 +1304,38 @@
   }
   // 구글 한국어 다듬기 표(koPost): 기본 표(KO_POST_DEFAULT) + config.json koPost — 칸·한도는 koPrep 과 같다.
   const rcKoPost = (extra) => rcKoPrep(extra, KO_POST_DEFAULT);
+  // 다른 내 언어의 번역 다듬기 표: config.json post { 'id': [['찾을 말', '바꿀 말', 자리?], …] } — 구글이 늘 딱딱하게·틀리게 쓰는 꼴을
+  // 사람 자막이 쓰는 꼴로(말투를 높이거나 낮추지는 않는다 — koPost 와 같은 원칙). 자리: word(기본 — 낱말째, 띄어 쓰지 않는 글은 any 와
+  // 같다) · any. 대소문자는 가리지 않고, 찾은 말이 대문자로 시작하면 바꾼 말도 대문자로. 언어 코드는 용어집과 같다(zh-TW 는 따로).
+  function rcPost(o) {
+    const out = {};
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+    for (const [lang, list] of Object.entries(o)) {
+      if (!RC_LANG.test(lang) || lang === 'ko' || !Array.isArray(list)) continue;
+      const word = !/^(ja|zh|yue|th|lo|km|my)(-|$)/.test(lang);
+      const rules = [];
+      for (const e of list.slice(0, SUB_PREP_MAX)) {
+        if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !e[0] || e[0].length > PREP_FIELD_MAX || e[1].length > PREP_FIELD_MAX) continue;
+        if (e[2] !== undefined && e[2] !== 'word' && e[2] !== 'any') continue;
+        const to = e[1];
+        try {
+          new RegExp(e[0], 'u'); // 혼자서도 맞는 식인가 — '[' 는 아래 낱말 경계와 붙으면 다른 식이 되어 버린다
+          rules.push([
+            new RegExp(word && e[2] !== 'any' ? `(?<![\\p{L}\\p{M}\\p{N}])(?:${e[0]})(?![\\p{L}\\p{M}\\p{N}])` : e[0], 'giu'),
+            (...m) => {
+              const t = to.replace(/\$(\d)/g, (_, d) => (typeof m[+d] === 'string' ? m[+d] : ''));
+              if (/^\P{Ll}*\p{Lu}\P{Ll}*\p{Lu}\P{Ll}*$/u.test(m[0])) return t.toLocaleUpperCase(lang); // 모두 큰 글자로 쓴 말(간판·강조)은 그대로 크게
+              return /^\p{Lu}/u.test(m[0]) ? t.charAt(0).toLocaleUpperCase(lang) + t.slice(1) : t;
+            },
+          ]);
+        } catch {
+          /* 이 브라우저가 모르는 정규식 — 버린다 */
+        }
+      }
+      if (rules.length) out[lang] = rules;
+    }
+    return out;
+  }
 
   // 번역에 넘길 한국어를 다듬는다(구글·내장 번역기 직전에만 — freeGtx·freeAlt·freeAltMany·builtinTranslate). 줄 수는 그대로 둔다
   // (여러 줄을 이어 보낸 뒤 줄로 다시 나눈다). 한글이 없으면 그대로.
@@ -1149,18 +1349,41 @@
   // 구글·내장 번역기가 내 언어(한국어)로 옮긴 대화 한 줄을 다듬는다(KO_POST_DEFAULT 위 설명). 내 언어가 한국어일 때만.
   // 용어집·고정 용어 값(사람이 고른 말)과 저장해 두는 번역(cache)에는 쓰지 않는다 — 보여 주기 직전에만.
   function koPost(text) {
-    if (!MY_KO || typeof text !== 'string' || !/[가-힣]/.test(text)) return text;
+    if (!MY_KO) return langPost(text);
+    if (typeof text !== 'string' || !/[가-힣]/.test(text)) return text;
     const s = rxApplyRules(text, RC.koPost);
     return s === text ? text : s.replace(/[ \t]{2,}/g, ' ').replace(/^[ \t]+|[ \t]+$/gm, '');
   }
+  // 같은 일을 다른 내 언어에서(표는 rcPost). 첫 글자의 대문자는 지킨다.
+  function langPost(text) {
+    const rules = RC.post[myId()];
+    if (!rules || typeof text !== 'string' || !text) return text;
+    let s = text;
+    for (const [re, to] of rules) s = s.replace(re, to);
+    if (s === text) return text;
+    s = s.replace(/[ \t]{2,}/g, ' ').replace(/^[ \t]+|[ \t]+$/gm, '');
+    return /^\p{Lu}/u.test(text) && /^\p{Ll}/u.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  }
   const koSource = (from, text) => from === 'ko' || (from === 'auto' && HANGUL.test(String(text || '')));
 
-  // 자막 한 줄을 그 언어의 표로 바꾼다. 광둥어(yue)·번체(zh-TW)도 중국어(zh) 표를 쓴다.
+  // 원문 한 줄을 그 언어의 표로 바꾼다. 광둥어(yue)·번체(zh-TW)도 중국어(zh) 표를 쓴다. 첫 글자의 대문자는 지킨다.
+  // 중국어끼리(간체 ↔ 번체)는 글자만 바꾸면 되니 뜻을 풀지 않는다(条子 를 警察 로) — 광둥어 말이 든 줄은 푼다.
   function subPrep(text, lang) {
     const base = String(lang || '').split('-')[0].toLowerCase();
     const rules = RC.subPrep[base === 'yue' ? 'zh' : base];
     if (!rules || !text) return text;
-    return rxApplyRules(String(text), rules);
+    const s0 = String(text);
+    if (base === 'zh' && LEARN_ZH.test(myId()) && !YUE_MARK.test(s0)) return s0;
+    const s = rxApplyRules(s0, rules);
+    return s !== s0 && /^\P{L}*\p{Lu}/u.test(s0) ? s.replace(/^(\P{L}*)(\p{Ll})/u, (_, a, b) => a + b.toUpperCase()) : s;
+  }
+  // 원문을 번역기에 넘기기 전 손질 — 어느 내 언어로 옮기든 같은 표를 쓴다(2026-12-24). 태국어 손질(오타·줄임말·이산말 —
+  // chatPrepThai)은 한국어 사용자에게만 했고, 메신저·번역 도우미의 다른 언어 말(brb·jpp·mdr·555 …)은 아무 손질 없이 구글로 갔다.
+  // 태국어 부르는 말(พี่→오빠)은 여기서 바꾸지 않는다(mine = true).
+  function srcPrep(text, lang) {
+    const t = String(text == null ? '' : text);
+    const th = THAI.test(t) && (MY2 !== 'th' || lang === 'th');
+    return subPrep(th ? chatPrepThai(t, true, '') : t, th ? 'th' : lang);
   }
 
   let rcStore = GM_getValue(RC_STORE, null);
@@ -1278,7 +1501,7 @@
   };
 
   // 쇼피·라자다는 나라마다 주소와 파는 말이 다르다(2026-11-19 사용자: 전세계 쇼피몰에서도). 주소 → 그 나라 쇼핑몰 말.
-  // 검색어는 이 말로 바꾸고(태국만 태국어 용어집·AI, 다른 나라는 입력칸과 같은 길 — 그 언어 용어집 → 구글), 페이지 글은
+  // 검색어는 이 말로 바꾸고(그 언어 용어집 → 설정에서 골랐으면 AI → 구글. 태국어는 용어집 낱말을 이어 붙이는 길이 더 있다), 페이지 글은
   // 이 말에서 내 언어로 옮긴다. 싱가포르·말레이시아·필리핀은 화면과 상품명이 거의 영어라 영어로 찾는다. 검색창 모양은 나라가
   // 달라도 같다(같은 회사 같은 화면). 나라를 더하거나 말을 바꾸려면 config.json shops.shopee.markets 처럼 — 코드는 그대로.
   const SHOP_MARKETS = {
@@ -1312,9 +1535,9 @@
     if (!m) continue;
     s.lang = m.lang;
     if (s.langHint) s.langHint = m.lang;
-    if (m.host === s.host) continue; // 태국 — 예전 그대로
     const cc = m.host.split('.').pop();
     s.label = `${s.label} ${SHOP_COUNTRY[cc] || cc.toUpperCase()}`;
+    if (m.host === s.host) continue; // 태국 — 주소는 위 표 그대로
     s.host = m.host;
     s.match = new RegExp(`(^|\\.)${m.host.replace(/\./g, '\\.')}$`);
     const base = key === 'lazada' ? `https://www.${m.host}/catalog/?q=` : `https://${m.host}/search?keyword=`;
@@ -1434,6 +1657,13 @@
     // 라자다 상품 설명의 펼치기/접기 버튼. 구글은 'ย่อรายละเอียด' 를 '세부 정보를 요약합니다' 로 옮겼다.
     'ดูเพิ่ม': '더 보기', 'ดูเพิ่มเติม': '더 보기', 'ย่อรายละเอียด': '접기',
   };
+  // 어느 언어에서나 쓴다(2026-12-24 전에는 한국어에서만): 상표 이름은 그대로, 나머지는 화면 글 표(ui-<내 언어>.txt)의 말로 —
+  // 표를 아직 못 받았으면 그 줄만 번역기에 맡긴다.
+  function pageSeeds() {
+    if (MY_KO) return SEED_PAGE_GLOSSARY;
+    uiTableLoad();
+    return Object.fromEntries(Object.entries(SEED_PAGE_GLOSSARY).map(([k, v]) => [k, HANGUL.test(v) ? uiLook(v) : v]).filter(([, v]) => v));
+  }
 
   // ---------------------------------------------------------------------------
   // 검색 용어집 — GitHub 의 glossary.txt 한 곳에만 둔다
@@ -1746,11 +1976,11 @@
     tr: 'ofis', ru: 'офис', mn: 'оффис', ar: 'مكتب', he: 'משרד', hi: 'कार्यालय', km: 'ការិយាល័យ', lo: 'ຫ້ອງການ', my: 'ရုံး',
   };
   // 설정 창을 열 때 고를 언어: 메신저면 이 대화방 상대 언어, 쇼핑몰이면 그 나라 말, 외국어 페이지면 그 페이지 언어,
-  // 아니면 번역 단추에서 고른 언어 → 지난번에 고른 언어 → 태국어.
+  // 아니면 번역 단추에서 고른 언어 → 지난번에 고른 언어 → 대화 상대가 마지막으로 쓴 언어 → 목록의 첫 언어.
   function glossaryDefaultLang(list) {
     const want = [];
     if (MESSENGER) want.push(chatTarget()?.id);
-    want.push(GENERIC ? genericPageLang : SITE_LANG, typeLang, GM_getValue('glLang', ''), 'th');
+    want.push(GENERIC ? genericPageLang : SITE_LANG, typeLang, GM_getValue('glLang', ''), chatLastLang);
     for (const w of want) {
       if (!w) continue;
       const hit = list.find((l) => l.id === w || l.mt === w) || list.find((l) => l.id === String(w).split('-')[0].toLowerCase());
@@ -2145,7 +2375,8 @@
     nearNotified = now;
     toast(`구글 번역이 막혀 있고 크롬 내장 번역기에 ${builtinName(to)}가 없어 ${builtinName(near)}로 옮겼습니다.\n상대가 읽을 수 있는지 확인해 주세요. 구글이 풀리면 저절로 ${builtinName(to)}로 돌아갑니다.`, 7000);
   }
-  // 원문 언어. 'auto' 면 글자로(태·일·한·중·히브리·크메르…), 로마자면 크롬 언어 알아보기(받아 둔 때만), 그래도 모르면 페이지 언어.
+  // 원문 언어. 'auto' 면 글자로(태·일·한·중·히브리·크메르…, 아랍·키릴·데바나가리 글자는 언어마다의 표시로 — scriptMark), 로마자면
+  // 크롬 언어 알아보기(받아 둔 때만), 그래도 모르면 페이지 언어.
   async function builtinSource(text, from, usePageLang = true) {
     if (from && from !== 'auto') return from;
     const s = chatScriptLang(text);
@@ -2466,55 +2697,100 @@
     return (JSON.parse(body).data || []).map((m) => m.id).sort();
   }
 
-  // 프롬프트는 사이트 이름을 SITE 에서 받아 쓴다. 사이트를 추가해도 문구를 고칠 일이 없다.
-  const SEARCH_SYSTEM = [
-    `당신은 ${SITE.label} 태국(${SITE.host}) 검색창에 넣을 쇼핑 검색어를 한국어에서 태국어로 옮깁니다.`,
-    '규칙:',
-    '- 태국어 검색어만 출력합니다. 설명, 따옴표, 로마자 표기를 붙이지 마세요.',
-    '- 태국 온라인 쇼핑객이 실제로 입력하는 표현을 쓰세요. 문어체나 사전식 직역은 피합니다.',
-    '- 브랜드명, 모델명, 숫자, 규격, 단위는 원문 그대로 둡니다 (예: iPhone 15 Pro, USB-C, XL, 500ml).',
-    '- 태국 쇼핑객이 영어로 검색하는 제품군은 영어를 그대로 둡니다.',
-    '- 드문 동의어 대신 검색 결과가 많이 나오는 일반적인 카테고리 단어를 고르세요.',
-    // 실제로 겪은 오역 두 가지. 원인이 같아 규칙으로 못 박아 둔다.
-    '- 검색하는 사람은 물건을 사려는 것입니다. 한국어가 음식·행위·상태도 뜻할 수 있으면 파는 물건 쪽으로 옮기세요. 예: 도시락 → กล่องข้าว(통)이지 อาหารกลางวัน(점심 끼니)이 아닙니다.',
-    '- 합성어를 글자 단위로 쪼개지 마세요. 물건 전체를 가리키는 말을 쓰세요. 예: 빗자루 → ไม้กวาด 이지 ด้ามไม้กวาด(빗자루의 자루=손잡이)가 아닙니다.',
-    '- 그 말만으로 상품이 특정되지 않는 너무 넓은 단어는 피하세요. 예: 거치대 → ที่วางโทรศัพท์ 이지 ที่วาง("놓는 자리")가 아닙니다.',
-  ].join('\n');
+  // 지시문은 사이트 이름을 SITE 에서, 언어를 내 언어(MY)와 그 쇼핑몰의 말(SITE_LANG)에서 받아 쓴다. 사이트·언어를 더해도 문구를
+  // 고칠 일이 없다. 2026-12-23 전에는 '한국어 → 태국어' 로 박혀 있어, 다른 나라 쇼핑몰의 검색과 한국어가 아닌 사용자에게는 설정에서
+  // AI 를 골라도 아무 일이 없었다.
+  const aiLangName = (code) => {
+    if (code === 'zh-CN' || code === 'zh') return '중국어(간체)';
+    const hit = [KO_LANG, ...TYPE_LANGS].find((l) => l.id === code || l.mt === code);
+    return hit ? hit.name : code;
+  };
+  const aiSearchLang = () => (GENERIC ? typeLang || genericPageLang || (MY2 === 'en' ? 'ko' : 'en') : SITE_LANG);
+  function searchSystem() {
+    const me = aiLangName(MY);
+    const to = aiLangName(aiSearchLang());
+    return [
+      `당신은 ${GENERIC ? '쇼핑몰' : `${SITE.label}(${SITE.host})`} 검색창에 넣을 쇼핑 검색어를 ${me}에서 ${to}로 옮깁니다.`,
+      '규칙:',
+      `- ${to} 검색어만 출력합니다. 설명, 따옴표, 로마자 표기를 붙이지 마세요.`,
+      '- 그 나라 온라인 쇼핑객이 실제로 입력하는 표현을 쓰세요. 문어체나 사전식 직역은 피합니다.',
+      '- 브랜드명, 모델명, 숫자, 규격, 단위는 원문 그대로 둡니다 (예: iPhone 15 Pro, USB-C, XL, 500ml).',
+      '- 그 나라 쇼핑객이 영어로 검색하는 제품군은 영어를 그대로 둡니다.',
+      '- 드문 동의어 대신 검색 결과가 많이 나오는 일반적인 카테고리 단어를 고르세요.',
+      // 실제로 겪은 오역 두 가지. 원인이 같아 규칙으로 못 박아 둔다.
+      '- 검색하는 사람은 물건을 사려는 것입니다. 쓴 말이 음식·행위·상태도 뜻할 수 있으면 파는 물건 쪽으로 옮기세요. 예: 도시락은 점심 끼니가 아니라 도시락 통입니다.',
+      '- 합성어를 글자 단위로 쪼개지 마세요. 물건 전체를 가리키는 말을 쓰세요. 예: 빗자루는 비 전체이지 비의 자루(손잡이)가 아닙니다.',
+      '- 그 말만으로 상품이 특정되지 않는 너무 넓은 단어는 피하세요. 예: 거치대는 "놓는 자리"가 아니라 휴대폰 거치대입니다.',
+    ].join('\n');
+  }
 
-  const PAGE_SYSTEM = [
-    SITE_LANG2 === 'th'
-      ? `당신은 ${SITE.label} 태국 쇼핑몰의 태국어/영어 텍스트를 한국어로 옮깁니다.`
-      : `당신은 ${SITE.label} 쇼핑몰(${SITE.host})의 외국어 텍스트를 한국어로 옮깁니다.`,
-    '입력은 {"in": ["...", "..."]} 형태의 JSON입니다.',
-    '출력은 {"out": ["...", "..."]} 형태의 JSON이며, 길이와 순서가 입력과 같아야 합니다.',
-    '규칙:',
-    '- 상품명, 카테고리명, 버튼 문구입니다. 한국 쇼핑몰에서 쓰는 말투로 짧게 옮기세요.',
-    '- 브랜드명, 모델명, 숫자, 단위, 규격은 그대로 둡니다.',
-    '- 설명이나 주석을 덧붙이지 마세요.',
-    '- 이미 한국어이거나 숫자/기호뿐인 문자열은 그대로 돌려주세요.',
-  ].join('\n');
+  function pageSystem() {
+    const me = aiLangName(MY);
+    return [
+      `당신은 ${SITE.label} 쇼핑몰(${SITE.host})의 외국어 텍스트를 ${me}로 옮깁니다.`,
+      '입력은 {"in": ["...", "..."]} 형태의 JSON입니다.',
+      '출력은 {"out": ["...", "..."]} 형태의 JSON이며, 길이와 순서가 입력과 같아야 합니다.',
+      '규칙:',
+      `- 상품명, 카테고리명, 버튼 문구입니다. ${me}를 쓰는 쇼핑몰의 말투로 짧게 옮기세요.`,
+      '- 브랜드명, 모델명, 숫자, 단위, 규격은 그대로 둡니다.',
+      '- 설명이나 주석을 덧붙이지 마세요.',
+      `- 이미 ${me}이거나 숫자/기호뿐인 문자열은 그대로 돌려주세요.`,
+    ].join('\n');
+  }
 
-  const ONE_SYSTEM = [
-    SITE_LANG2 === 'th'
-      ? `당신은 ${SITE.label} 태국 쇼핑몰의 태국어/영어 문구를 한국어로 옮깁니다.`
-      : `당신은 ${SITE.label} 쇼핑몰(${SITE.host})의 외국어 문구를 한국어로 옮깁니다.`,
-    '규칙:',
-    '- 번역문만 출력합니다. 설명, 따옴표, 원문 재출력 금지.',
-    '- 상품명입니다. 한국 쇼핑몰에서 쓰는 말투로 자연스럽게 옮기세요.',
-    '- 브랜드명, 모델명, 숫자, 단위, 규격은 그대로 둡니다.',
-    '- 판매자가 끼워 넣은 과장 문구나 키워드 나열도 뜻이 통하게 정리해 주세요.',
-  ].join('\n');
+  function oneSystem() {
+    const me = aiLangName(MY);
+    return [
+      `당신은 ${SITE.label} 쇼핑몰(${SITE.host})의 외국어 문구를 ${me}로 옮깁니다.`,
+      '규칙:',
+      '- 번역문만 출력합니다. 설명, 따옴표, 원문 재출력 금지.',
+      `- 상품명입니다. ${me}를 쓰는 쇼핑몰의 말투로 자연스럽게 옮기세요.`,
+      '- 브랜드명, 모델명, 숫자, 단위, 규격은 그대로 둡니다.',
+      '- 판매자가 끼워 넣은 과장 문구나 키워드 나열도 뜻이 통하게 정리해 주세요.',
+    ].join('\n');
+  }
+
+  // 검색어를 통째로 AI 에게(설정 '용어집에 없는 검색어는' → AI). 어느 나라 쇼핑몰·어느 내 언어에서나 같은 길이다.
+  // known = 용어집에 있는 낱말(그대로 쓰라고 못 박는다). AI 를 고르지 않았거나 실패하면 null — 부른 쪽이 무료 번역으로 이어 간다.
+  async function aiSearch(text, known = []) {
+    if (!usesAI(cfg.searchEngine) || !aiKey()) return null;
+    const to = SITE_LANG2 === 'th' ? 'th' : SITE_LANG;
+    const key = MY_KO && to === 'th' ? text : `ai>${MY}>${text}`;
+    const cached = cacheGet(key, to);
+    if (cached) return { thai: cached, via: '캐시' };
+    // 용어집에 걸린 말은 AI 에게도 못 박아 둔다. 안 그러면 '실내 빗자루' 를 통째로 받은
+    // AI 가 빗자루를 또 ด้ามไม้กวาด(자루=손잡이)로 옮긴다.
+    const pinned = known.length
+      ? `\n- 다음 말은 반드시 이 ${aiLangName(to)}로 옮기세요: ` + known.map((p) => `${p.ko}=${p.th}`).join(', ')
+      : '';
+    try {
+      const out = (await aiChat(
+        [
+          { role: 'system', content: searchSystem() + pinned },
+          { role: 'user', content: text },
+        ],
+        { temperature: 0 }
+      )).trim().replace(/^["'`]+|["'`]+$/g, '');
+      if (out) {
+        cacheSet(key, to, out);
+        return { thai: out, via: provider().label };
+      }
+    } catch (e) {
+      warnNote(`[${APP_NAME}] ${provider().label} 검색어 번역 실패, 무료 엔진으로 대체:`, e.message);
+    }
+    return null;
+  }
 
   // 선택 번역용. 페이지 전체는 크롬에 맡기고 헷갈리는 문구만 정확히 본다.
   async function translateSelection(text) {
-    const phrased = await phraseMine(text, 'auto'); // 문장 용어집 먼저(phraseMine 위 설명)
+    const from = chatScriptLang(text) || SITE_LANG2 || 'auto'; // 로마자 글은 이 쇼핑몰의 말로 본다
+    const phrased = await phraseMine(text, from); // 문장 용어집 먼저(phraseMine 위 설명)
     if (phrased) return { ko: phrased, via: '용어집' };
-    if (!MY_KO) return { ko: await freeTranslateOne(text, 'auto', MY), via: '무료 API' };
     if (aiKey()) {
       try {
         const out = await aiChat(
           [
-            { role: 'system', content: ONE_SYSTEM },
+            { role: 'system', content: oneSystem() },
             { role: 'user', content: text },
           ],
           { temperature: 0.2 }
@@ -2524,14 +2800,14 @@
         warnNote(`[${APP_NAME}] ${provider().label} 선택 번역 실패, 무료 엔진으로 대체:`, e.message);
       }
     }
-    const out = await freeTranslateOne(text, 'auto', 'ko');
+    const out = await freeTranslateOne(srcPrep(text, from), 'auto', MY);
     return { ko: out, via: '무료 API' };
   }
 
   async function aiTranslateBatch(texts) {
     const content = await aiChat(
       [
-        { role: 'system', content: PAGE_SYSTEM },
+        { role: 'system', content: pageSystem() },
         { role: 'user', content: JSON.stringify({ in: texts }) },
       ],
       { json: true }
@@ -2548,21 +2824,24 @@
   // 통합 번역 (캐시 → 엔진 → 폴백)
   // ---------------------------------------------------------------------------
 
-  // 이름은 예전 그대로지만 '내 언어'(MY)로 옮긴다. 한국어가 아니면 고정 용어(태국어→한국어)·AI(한국어 지시문)는 건너뛴다.
+  // 이름은 예전 그대로지만 '내 언어'(MY)로 옮긴다. 한국어가 아니면 미리 적어 둔 고정 용어(태국어→한국어)만 건너뛴다 — 사용자가
+  // 적은 '표시 고정' 과 AI 는 어느 언어에서나 쓴다(2026-12-23 전에는 한국어에서만).
   // from: 원문 언어를 알면(화면 자막의 로마자 언어 등) — 기본은 구글이 알아본다.
   // opt.talk: 사람이 하는 말(영상 자막·메신저·번역 도우미) — 번역기가 옮긴 값만 koPost 로 다듬는다(저장본은 다듬지 않은 그대로).
   // opt.learn: koPost 는 빼고 배운 말 표만(태국어 말 — 다듬기는 chatFixKorean 이 맡는다). talk 이면 배운 말 표도 쓴다.
   // opt.lang: 구글에는 알아보게 두되(from = 'auto') 표를 고를 때 쓸 원문 언어 — 유튜브 자막의 언어. 글자만으로는 모르는 언어
   // (로마자·키릴·아랍·데바나가리 — 영어·베트남어·러시아어·힌디어 …)는 이것이 없으면 받는 말 표·배운 말 표를 못 썼다(2026-12-11).
+  // 사용자가 적은 '표시 고정' 가운데 지금 내 언어에 쓸 것 — 한국어로 쓰다가 언어를 바꾼 사람의 한국어 값은 뺀다(원문 그대로 두는 줄은 쓴다).
+  const pinnedByUser = () => Object.fromEntries(Object.entries(cfg.pageGlossary || {}).filter(([k, v]) => k === v || !HANGUL.test(v)));
   async function translateToKorean(texts, from = 'auto', opt = {}) {
     const polish = opt && opt.talk ? koPost : (s) => s;
     const langOf = (t) => (from && from !== 'auto' ? from : (opt && opt.lang && (chatScriptLang(t) || opt.lang)) || 'auto');
     const learned = opt && (opt.talk || opt.learn) ? await Promise.all(texts.map((t) => learnFor(t, langOf(t)))) : [];
     if (learned.some(Boolean)) texts = texts.map((t, i) => (learned[i] ? learned[i].prep(t) : t));
-    const post = (s, i) => polish(learned[i] ? learned[i].post(s) : s);
+    const post = (s, i, plain) => polish(learned[i] ? learned[i].post(s, plain) : s);
     const result = new Array(texts.length);
     const pending = [];
-    const pinned = MY_KO ? { ...SEED_PAGE_GLOSSARY, ...cfg.pageGlossary } : {};
+    const pinned = { ...pageSeeds(), ...(MY_KO ? cfg.pageGlossary : pinnedByUser()) };
     const open = [];
 
     texts.forEach((t, i) => {
@@ -2574,7 +2853,7 @@
     });
     // 문장 용어집(사람이 고른 말)이 그다음 — 구글 저장본보다 먼저라 용어집이 고쳐지면 바로 따라간다(phraseMine 위 설명)
     const phrased = await Promise.all(open.map((i) => phraseMine(texts[i], langOf(texts[i]))));
-    const ai = MY_KO && usesAI(cfg.pageEngine) && aiKey();
+    const ai = usesAI(cfg.pageEngine) && aiKey();
     const puts = []; // 배운 말 표의 한국어를 넣어 묻는 줄(learnNow 의 put): [자리, 물을 글]
     open.forEach((i, k) => {
       if (phrased[k]) {
@@ -2591,7 +2870,7 @@
     const usePuts = () => {
       for (const [i, q] of puts) {
         const out = cacheGet(q, MY);
-        if (out !== undefined && learned[i].kept(q, out, cacheGet(texts[i], MY))) result[i] = post(out, i);
+        if (out !== undefined && learned[i].kept(q, out, cacheGet(texts[i], MY))) result[i] = post(out, i, cacheGet(texts[i], MY));
       }
       return result;
     };
@@ -2649,6 +2928,8 @@
     if (!MY_KO) {
       const crossed = await crossLookup(trimmed, myId(), 'th');
       if (crossed) return { thai: crossed, via: '사전' };
+      const smart = await aiSearch(trimmed);
+      if (smart) return smart;
       const hit = cacheGet(MY + '>' + trimmed, 'th');
       if (hit) return { thai: hit, via: '저장' };
       const th = (await freeRaw(trimmed, 'auto', 'th', SEARCH_FREE_TIMEOUT)).trim();
@@ -2674,30 +2955,8 @@
     const known = pieces.filter((p) => p.kind === 'glossary');
 
     // AI — 쇼핑 검색어 맥락을 아는 번역. 느리므로 사용자가 고른 경우에만.
-    if (usesAI(cfg.searchEngine) && aiKey()) {
-      const cached = cacheGet(trimmed, 'th');
-      if (cached) return { thai: cached, via: '캐시' };
-      // 용어집에 걸린 말은 AI 에게도 못 박아 둔다. 안 그러면 '실내 빗자루' 를 통째로 받은
-      // AI 가 빗자루를 또 ด้ามไม้กวาด(자루=손잡이)로 옮긴다.
-      const pinned = known.length
-        ? '\n- 다음 말은 반드시 이 태국어로 옮기세요: ' + known.map((p) => `${p.ko}=${p.th}`).join(', ')
-        : '';
-      try {
-        const out = (await aiChat(
-          [
-            { role: 'system', content: SEARCH_SYSTEM + pinned },
-            { role: 'user', content: trimmed },
-          ],
-          { temperature: 0 }
-        )).trim().replace(/^["'`]+|["'`]+$/g, '');
-        if (out) {
-          cacheSet(trimmed, 'th', out);
-          return { thai: out, via: provider().label };
-        }
-      } catch (e) {
-        warnNote(`[${APP_NAME}] ${provider().label} 검색어 번역 실패, 무료 엔진으로 대체:`, e.message);
-      }
-    }
+    const smart = await aiSearch(trimmed, known);
+    if (smart) return smart;
 
     // 용어집에 걸린 말이 있으면 모르는 조각만 옮겨 끼운다. 조각이 짧아 요청 한 번이면 된다.
     // 검색어 통째 캐시는 보지 않는다. 캐시에는 용어집을 고치기 전 AI 가 낸 답(빗자루 →
@@ -2741,13 +3000,33 @@
   }
 
   // 쇼핑몰 검색어 → 그 쇼핑몰의 말. 태국은 예전 그대로(용어집 조합·사전·AI). 다른 나라 쇼피·라자다는 입력칸 막대와 같은 길 —
-  // 그 언어 용어집(통째로 맞을 때) → 구글. 결과 칸 이름(thai)은 예전 그대로 둔다.
+  // 그 언어 용어집(통째로 맞을 때) → AI(설정에서 골랐으면) → 구글. 결과 칸 이름(thai)은 예전 그대로 둔다.
   // 1.36.3: 그 언어 용어집은 '직접 고른 말' 칸만 쓴다. 위쪽 사전 칸은 국어사전·위키낱말사전의 첫 뜻이라 쇼핑 검색어에서는 구글보다
   // 나쁜 일이 많았다(2026-11-23 한 낱말 쇼핑 검색어 57개: 베트남어 사전 칸이 구글보다 나쁨 10·나음 3 — 간식 → '정오의 음식',
   // 이어폰 → 'cái tai nghe'). 낱말 조합(태국어처럼)도 재 봤지만 구글 통번역보다 낫지 않아 넣지 않았다(케이스 → hộp 상자).
   async function translateShopQuery(value) {
     if (SITE_LANG2 === 'th') return translateSearchKeyword(value);
-    return koreanToLang(normKey(value), siteLangObj(), { shop: true });
+    const q = normKey(value);
+    const lang = siteLangObj();
+    if (usesAI(cfg.searchEngine) && aiKey()) {
+      const own = MY_KO ? await langGlossaryLookup(q, lang, { curatedOnly: true }).catch(() => '') : await crossLookup(q, myId(), lang.id);
+      if (own) return { thai: own, via: MY_KO ? '용어집' : '사전' };
+      const smart = await aiSearch(q);
+      if (smart) return smart;
+    }
+    return koreanToLang(q, lang, { shop: true });
+  }
+
+  // 이 쇼핑몰에서 검색할 때 볼 표들을 미리 받는다(페이지마다 한 번). 한국어 사용자는 그 나라 말의 용어집, 다른 언어 사용자는
+  // 내 언어 → 한국어 → 그 나라 말로 건너가는 표(crossLookup)까지.
+  let shopWordsWarm = false;
+  function warmShopWords() {
+    if (shopWordsWarm) return;
+    shopWordsWarm = true;
+    const to = siteLangObj();
+    const from = MY_KO ? null : TYPE_LANGS.find((l) => l.id === myId());
+    const files = [to.glossary, from && from.reverse, from && from.glossary].filter(Boolean);
+    for (const f of new Set(files)) langGlossaryMap(f).catch(() => null);
   }
 
   // 용어집에 없는 조각만 무료 API 로 옮긴다. 여러 조각은 조각마다 따로 넣어 한 번에 보내고 같은 차례로 받는다
@@ -2792,14 +3071,18 @@
   let seen = new WeakSet(); // 내 언어를 바꾸면 새로 만든다(다시 옮기게 — applyMyLang)
   let showingOriginal = false;
 
+  // 다른 나라 쇼핑몰 가격
+  const SHOP_PRICE = /^(?:Rp|RM|NT\$?|S\$|R\$|COP|CLP|MXN)\s?[\d\s.,\-~]+[kK]?$/;
+  // 이미 한국어(내 언어)인가. 일본어 사용자에게 대만 쇼피의 한자뿐인 글은 내 말이 아니다(가나가 없다).
+  const alreadyMine = (t) => isMyText(t) && !(MY2 === 'ja' && SITE_LANG2 === 'zh' && !/[぀-ヿ]/.test(t));
+
   function isTranslatable(node) {
     if (seen.has(node)) return false;
     const raw = node.nodeValue;
     if (!raw) return false;
     const t = raw.trim();
     if (t.length < 2 || t.length > 300) return false;
-    // 이미 한국어(내 언어). 일본어 사용자에게 대만 쇼피의 한자뿐인 글은 내 말이 아니다(가나가 없다).
-    if (isMyText(t) && !(MY2 === 'ja' && SITE_LANG2 === 'zh' && !/[぀-ヿ]/.test(t))) return false;
+    if (alreadyMine(t)) return false;
     // 쇼핑몰 말의 글자(태국어, 대만 쇼피의 한자). 표에 없는 사이트·태국 쇼핑몰은 예전처럼 태국어.
     const own = THAI.test(t) || !!(SITE_SCRIPT && SITE_SCRIPT.test(t));
     if (!own && !LATIN_WORD.test(t)) return false; // 숫자·기호·통화만
@@ -2807,7 +3090,7 @@
     // (멕시코 쇼피의 스페인어 사용자, 싱가포르 쇼피의 영어 사용자) 옮길 것이 없다.
     if (!own && !MY_SCRIPT && ((MY2 === 'en' && SITE_SCRIPT) || SITE_LANG2 === MY2)) return false;
     if (/^[\d\s.,%\-+/฿$₫₱€£¥()[\]:]+$/.test(t)) return false;   // 가격·수치
-    if (/^(?:Rp|RM|NT\$?|S\$|R\$|COP|CLP|MXN)\s?[\d\s.,\-~]+[kK]?$/.test(t)) return false; // 다른 나라 쇼핑몰 가격
+    if (SHOP_PRICE.test(t)) return false;
 
     let el = node.parentElement;
     if (!el) return false;
@@ -3618,7 +3901,8 @@
       if (!thai) throw new Error('번역 결과가 비어 있습니다');
       // 로마자 언어 사용자가 이미 그 쇼핑몰 말로 쓴 검색어(영어 사용자가 베트남 쇼피에서 베트남어로)는 구글이 그대로
       // 돌려준다 — 확인 Enter 없이 바로 찾는다.
-      if (!MY_KO && thai.trim() === value) {
+      ourText = String(thai).trim(); // 확인 Enter 에 또 바꾸지 않게(같은 글자를 쓰는 언어)
+      if (!MY_KO && ourText === value) {
         submitFn();
         return true;
       }
@@ -3722,6 +4006,10 @@
       awaitingConfirm = false;
       return !isMine(input.value, SITE_LANG);
     };
+
+    // 검색창을 누르면 그 나라 말의 용어집을 받아 둔다 — 치는 사이에 받아져 첫 검색도 바로 나간다. 2026-12-23 전에는 태국만 미리
+    // 받고 다른 나라는 첫 Enter 뒤에야 2~4MB 를 받았다.
+    window.addEventListener('focusin', (e) => isSearchInput(e.target) && warmShopWords(), true);
 
     window.addEventListener(
       'keydown',
@@ -4356,11 +4644,10 @@
     const sel = window.getSelection();
     const text = sel ? sel.toString().trim() : '';
     if (!text || text.length < 2 || text.length > 400) return removeSelTip();
-    if (isMyText(text)) return removeSelTip();               // 이미 한국어(내 언어)
-    if (!THAI.test(text) && !LATIN_WORD.test(text)) return removeSelTip();
-    // 바트 기호 ฿ 는 태국어 영역(U+0E3F)이라 가격만 끌어도 태국어로 잡힌다.
-    // 기호·숫자를 걷어내고도 글자가 남을 때만 버튼을 띄운다.
-    if (!text.replace(/[฿\d\s.,%\-+/()[\]:|~฿]+/g, '')) return removeSelTip();
+    if (alreadyMine(text)) return removeSelTip();
+    // 어느 나라 글자든 글자가 이어져 있으면 단추를 띄운다(기호·숫자·가격만 끌었으면 말고). 2026-12-23 전에는 태국 글자와 로마자만
+    // 보아, 대만 쇼피에서 한자 상품명을 끌어도 단추가 뜨지 않았다. 바트 기호 ฿ 는 글자가 아니라 통화 기호(\p{Sc})라 걸리지 않는다.
+    if (!/\p{L}[\p{L}\p{M}]/u.test(text) || SHOP_PRICE.test(text)) return removeSelTip();
 
     let rect;
     try {
@@ -4821,7 +5108,7 @@
     const t = text.replace(/\s+/g, '');
     const mine = [...t].filter((c) => script.test(c)).length;
     if (mine < (OCR_CJK.test(t) ? 2 : 3) || mine / t.length < 0.5) return false;
-    if (/(.)\1\1\1/u.test(t) || isMyText(text)) return false;
+    if (/(.)\1\1\1/u.test(t) || alreadyMine(text)) return false;
     if (script === OCR_LATIN) {
       const words = text.match(/[A-Za-zÀ-ɏḀ-ỿ]+/g) || [];
       if (!words.some((w) => w.length >= 3)) return false;
@@ -5014,7 +5301,7 @@
         for (const [pi, pc] of pieces) {
           const text = pc.text.replace(/\s+/g, ' ').trim();
           // 태국어가 없는 문단(숫자·영어)은 그대로 둔다.
-          if (!ocrScript().test(text) || isMyText(text) || !(pc.box.x1 > pc.box.x0)) continue;
+          if (!ocrScript().test(text) || alreadyMine(text) || !(pc.box.x1 > pc.box.x0)) continue;
           out[pi].push({ text, box: pc.box, lines: pc.lines, conf: 99 });
         }
       }
@@ -5799,13 +6086,16 @@
         ? '크롬 확장'
         : (typeof GM_info !== 'undefined' && GM_info.scriptHandler) || '사용자 스크립트';
     const p = provider();
-    let glossaryLine = '아직 받지 못함';
+    // 이 페이지가 받아 쓴 용어집을 언어마다(쓰지 않은 언어는 받지 않는다)
+    const got = [];
     try {
       const n = Object.keys(remoteGlossary()).length;
-      glossaryLine = `${n}개` + (glossaryStore && glossaryStore.at ? ` · ${reportDate(glossaryStore.at)} 받음` : '');
+      if (n) got.push(['th', n]);
     } catch {
       /* 아직 안 읽었다 */
     }
+    for (const l of TYPE_LANGS) if (l.id !== 'th' && langGlossaryMaps.has(l.glossary)) got.push([l.id, langGlossaryMaps.get(l.glossary).size]);
+    const glossaryLine = got.sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([id, n]) => `${id} ${n}개`).join(' · ') || '아직 받지 못함';
     const pageLang = (document.documentElement && document.documentElement.lang) || '?';
     const lines = [
       `- ${APP_NAME} ${SCRIPT_VERSION} (${handler})`,
@@ -5814,7 +6104,7 @@
       `- 사이트: ${problemHost() || '?'} (${SITE.label}) · 페이지 언어 ${pageLang}` + (genericPageLang ? ` · 알아본 언어 ${genericPageLang}` : ''),
       `- 번역 설정: 페이지 ${cfg.pageEngine} · 검색 ${cfg.searchEngine} · ${p.label} 키 ${cfg[p.keyField] ? '있음' : '없음'} · ` +
         `Vision 키 ${cfg.visionKey ? '있음' : '없음'} · GitHub 연결 ${cfg.githubToken ? '있음' : '없음'}`,
-      `- 태국어 용어집: ${glossaryLine}`,
+      `- 용어집: ${glossaryLine}`,
       `- 원격 설정: ${rcStore && rcStore.at ? `${reportDate(rcStore.at)} 받음` : '기본값(아직 받지 못함)'}`,
     ];
     if (helperLine) lines.push(`- 번역 도우미: ${helperLine}`);
@@ -6074,18 +6364,18 @@
       <div class="lzk-check">
         <input type="checkbox" id="lzk-page-lang"><span>외국어 페이지에서는 입력칸에 쓴 ${MY_KO ? '한국어' : '내 언어'}를 그 페이지 언어로 바꾸기</span>
       </div>
-      <div class="lzk-hint">30개 언어 페이지 어디서나(태국어·영어·일본어·베트남어 …). 번역 단추에서 언어를 고르면 고른 언어가 먼저입니다.</div>
+      <div class="lzk-hint">30개 언어 페이지 어디서나 됩니다. 번역 단추에서 언어를 고르면 고른 언어가 먼저입니다.</div>
 
       <div class="lzk-check">
         <input type="checkbox" id="lzk-chat-translate"><span>메신저: 외국어 메시지 밑에 ${MY_KO ? '한국어' : '내 언어'} 표시 (30개 언어)</span>
       </div>
       <label>내 성별 (말투 — 메신저·입력칸, 30개 언어)</label>
       <select id="lzk-chat-particle">
-        <option value="ครับ">남자 — 태국어 ครับ (크랍) · 남자 말투</option>
-        <option value="ค่ะ">여자 — 태국어 ค่ะ / คะ (카) · 여자 말투</option>
-        <option value="">정하지 않음 — 붙이지 않음</option>
+        <option value="ครับ">남자 — 남자 말투로</option>
+        <option value="ค่ะ">여자 — 여자 말투로</option>
+        <option value="">정하지 않음</option>
       </select>
-      <div class="lzk-hint">태국어는 ~요·~니다로 쳤을 때 끝말(ครับ/ค่ะ)을 성별에 맞춰 붙입니다. 나에 대한 말이 남녀로 갈리는 언어(스페인어·프랑스어·러시아어·힌디어·아랍어·히브리어 …)는 여자로 고르면 여자 말로 옮깁니다(피곤해 → estoy cansada · я устала). 미얀마어·크메르어는 여자 존댓말 낱말로 바꿉니다.</div>
+      <div class="lzk-hint">남자가 하는 말과 여자가 하는 말이 다른 언어에서는 고른 쪽 말투로 바꿔 보냅니다. 그런 구별이 없는 언어는 그대로입니다.</div>
       <div class="lzk-check">
         <input type="checkbox" id="lzk-selection"><span>글자를 드래그하면 '한국어로' 버튼 표시</span>
       </div>
@@ -6194,7 +6484,7 @@
     $('#lzk-page-lang').checked = cfg.pageLangAuto;
 
     // --- 용어집 언어 (2026-11-21: 태국어만이 아니라 30개 언어 — 언어마다 GitHub 파일 하나) ---
-    const glLangs = TYPE_LANGS.filter((l) => l.id === 'th' || l.glossary);
+    const glLangs = langsInOrder(TYPE_LANGS.filter((l) => l.id === 'th' || l.glossary), langName);
     const glSel = $('#lzk-gl-lang');
     for (const l of glLangs) {
       const o = document.createElement('option');
@@ -6204,14 +6494,23 @@
     }
     glSel.value = glossaryDefaultLang(glLangs);
     const glPick = () => glLangs.find((l) => l.id === glSel.value) || glLangs[0];
+    // 용어집 상태 — 어느 언어를 골라도 같은 글(태국어는 이미 읽어 둔 glossary.txt 를 센다).
+    const glCount = async (l) => {
+      if (l.id === 'th') return glossaryStore ? Object.keys(remoteNow).length : 0;
+      const m = await langGlossaryMap(glossaryFileOf(l)).catch(() => null);
+      return m ? m.size : 0;
+    };
     const glShow = async () => {
       const l = glPick();
       $('#lzk-glossary').placeholder = `사무실=${GLOSSARY_EXAMPLE[l.id] || '…'}`;
-      if (l.id === 'th') return showThaiStatus();
       $('#lzk-gl-status').textContent = `${langName(l)} 용어집: 받는 중…`;
-      const m = await langGlossaryMap(glossaryFileOf(l)).catch(() => null);
+      const n = await glCount(l);
       if (glPick() !== l) return;
-      $('#lzk-gl-status').textContent = m ? `${langName(l)} 용어집 · ${m.size}개` : `${langName(l)} 용어집을 받지 못했습니다(저장은 됩니다).`;
+      $('#lzk-gl-status').textContent =
+        (n ? `${langName(l)} 용어집 · ${n}개` : `${langName(l)} 용어집을 받지 못했습니다(저장은 됩니다).`) +
+        (l.id === 'th' && legacyNew.length
+          ? `\n이 PC에만 있던 예전 단어 ${legacyNew.length}개를 칸에 넣어 두었습니다. 저장하면 GitHub로 옮겨집니다.`
+          : '');
     };
     glSel.addEventListener('change', () => {
       GM_setValue('glLang', glSel.value);
@@ -6227,14 +6526,6 @@
       .filter(([k, v]) => k && v && !(k in remoteNow));
     if (legacyNew.length) glSel.value = 'th'; // 예전 단어는 태국어다
     $('#lzk-glossary').value = legacyNew.map(([k, v]) => `${k}=${v}`).join('\n');
-    function showThaiStatus() {
-      $('#lzk-gl-status').textContent =
-        `현재 태국어 용어집: ${Object.keys(remoteNow).length}개` +
-        (glossaryStore ? ` (${new Date(glossaryStore.at).toLocaleString()} 받음)` : ' (아직 받지 못함)') +
-        (legacyNew.length
-          ? `\n이 PC에만 있던 예전 단어 ${legacyNew.length}개를 칸에 넣어 두었습니다. 저장하면 GitHub로 옮겨집니다.`
-          : '');
-    }
     glShow();
 
     const showGhState = () => {
@@ -6340,16 +6631,17 @@
       cfg[p.modelField] = modelSelect.value || cfg[p.modelField];
       saveCfg(p.modelField);
       toast(`모델 ${ids.length}개. 키를 확인하는 중…`, 8000);
+      const sample = MY_KO ? '무선 이어폰' : 'wireless earphones';
       try {
         const out = await aiChat(
           [
-            { role: 'system', content: SEARCH_SYSTEM },
-            { role: 'user', content: '무선 이어폰' },
+            { role: 'system', content: searchSystem() },
+            { role: 'user', content: sample },
           ],
           { temperature: 0 }
         );
         toast(
-          `${p.label} 정상 동작합니다.\n모델 ${ids.length}개\n시험 번역: 무선 이어폰 → ${out.trim().slice(0, 40)}`,
+          `${p.label} 정상 동작합니다.\n모델 ${ids.length}개\n시험 번역: ${sample} → ${out.trim().slice(0, 40)}`,
           7000
         );
       } catch (e) {
@@ -6567,11 +6859,11 @@
     if (!SITE.searchUrl) return; // 표에 없는 사이트에서는 주소를 건드리지 않는다
     const params = new URLSearchParams(location.search);
     const q = params.get(SITE.queryParam);
-    if (!q) return;
+    if (!q || !q.trim()) return;
 
-    if (!MY_KO) return; // 주소의 검색어 고치기는 한국어 용어집으로만 한다
-    if (!HANGUL.test(q)) {
-      if (!THAI.test(q) || SITE_LANG2 !== 'th') return; // 옛 오역 고치기는 태국어 용어집으로만
+    // 내 글자로 쓴 검색어인가. 쇼핑몰 말과 글자가 같은 언어(로마자끼리, 중국어 ↔ 대만)는 글자로는 모르니 그대로 둔다.
+    if (!untranslated(q, SITE_LANG) || otherLang(q)) {
+      if (!MY_KO || !THAI.test(q) || SITE_LANG2 !== 'th') return; // 옛 오역 고치기는 한국어 → 태국어 용어집으로만
       const fix = await findStaleTranslation(q);
       if (!fix || alreadyRescued(fix.thai)) return;
       toast(
@@ -6590,8 +6882,8 @@
     setBadge('검색어 변환 중…');
     try {
       const { thai, via, note } = await translateShopQuery(q);
-      if (!thai || HANGUL.test(thai)) return;
-      const msg = `주소의 한국어를 ${langName(siteLangObj())}로 바꿔 다시 검색합니다.\n"${q}" → "${thai}"  (${via})` +
+      if (untranslated(thai, SITE_LANG)) return;
+      const msg = `검색어를 바꿔 다시 검색합니다.\n"${q}" → "${thai}"  (${via})` +
         (note ? `\n${note}` : '');
       toast(msg, 4000);
       if (note) carryToast(msg, 8000);
@@ -7269,14 +7561,14 @@
   // 때만 쓰고, 낱말 표는 페이지 글·자막·화면 번역에는 쓰지 않는다 — 메뉴 낱말과 상표는 앞뒤 없이 옮기면 드문 말이 나온다.
   // (문장 표 phraseCross 는 1.37.7 부터 모든 번역에 — 아래 phraseMine)
   const CROSS_MAX_LEN = 40;
-  async function crossLookupNow(text, from, to) {
+  async function crossLookupNow(text, from, to, opt) {
     const src = TYPE_LANGS.find((l) => l.id === from);
     if (!src || from === to) return '';
     const word = await wordCross(text, src, from, to);
     if (word) return word;
-    // 태국어 용어집 키는 붙여 쓴 꼴이 많아(무선이어폰) 한국어로 보여 주기에 맞지 않다 — 받은 태국어는 예전 길
-    if (from === 'th') return '';
-    return phraseCross(text, src, to);
+    // 태국어 용어집 키는 붙여 쓴 꼴이 많아(무선이어폰) 한국어로 보여 주기에 맞지 않다 — 한국어로 받은 태국어는 예전 길
+    if (from === 'th' && to === 'ko') return '';
+    return phraseCross(text, src, to, opt);
   }
 
   // 문장 교차(1.37.0): 언어별 용어집 '직접 고른 말' 의 값(그 언어 문장 — 대화 라운드 16만 줄, Tatoeba 는 사람이 옮긴 짝) →
@@ -7290,15 +7582,16 @@
     String(s || '')
       .normalize('NFC')
       .toLowerCase()
+      .replace(/i\u0307/g, 'i') // 터키어 İ
       .replace(/[​-‍﻿­ً-ْٰ]/g, '')
-      .replace(/[\s.,!?¡¿~…。、，！？؟،"'“”‘’«»()\-–—:;]+/gu, '');
+      .replace(/[\s.,!?¡¿~…。、，！？؟،।॥۔؛"'“”‘’«»()\-–—:;]+/gu, '');
   function phraseRev(file) {
     if (!phraseRevs.has(file)) {
       const made = (async () => {
         await langGlossaryMap(file); // 사본 받기(1시간마다)는 언어별 용어집과 같은 길
         const store = await gmLazyGet(`langGlossary:${file}`, null);
         const rev = new Map();
-        let inCurated = false;
+        let inCurated = file === GLOSSARY_FILE; // 태국어 용어집은 파일 전체가 직접 고른 말
         for (const line of String((store && store.text) || '').split('\n')) {
           const t = line.trim();
           if (t.startsWith('#')) {
@@ -7320,13 +7613,20 @@
     }
     return phraseRevs.get(file);
   }
-  async function phraseCross(text, src, to) {
-    if (!src.glossary || [...text].length > PHRASE_MAX_LEN) return '';
+  // opt.mine: 내가 쓴 말(보내기) — 내 성별이 여자면 그 언어의 여자 말투 값(glossaryF)이 먼저.
+  async function phraseCross(text, src, to, opt) {
+    const file = src.id === 'th' ? GLOSSARY_FILE : src.glossary;
+    if (!file || [...text].length > PHRASE_MAX_LEN) return '';
     const v = phraseNorm(text);
     if (!v) return '';
-    const [rev, m] = await Promise.all([phraseRev(src.glossary), langGlossaryMap(src.glossary)]);
-    // 같은 한국어가 아래에서 다른 값으로 바뀐 줄(아래 것이 이긴다)은 뺀다
-    const keys = ((rev && rev.get(v)) || []).filter((k) => m && phraseNorm(m.get(squash(k)) || '') === v);
+    let keys = [];
+    // 여자가 쓴 말(estoy cansada·я устала)은 여자 말투 표(glossaryF)에만 있다 — 기본 표에 없으면 거기서도 찾는다(2026-12-24)
+    for (const f of src.glossaryF && src.glossaryF !== file ? [file, src.glossaryF] : [file]) {
+      const [rev, m] = await Promise.all([phraseRev(f), langGlossaryMap(f)]);
+      // 같은 한국어가 아래에서 다른 값으로 바뀐 줄(아래 것이 이긴다)은 뺀다
+      keys = ((rev && rev.get(v)) || []).filter((k) => m && phraseNorm(m.get(squash(k)) || '') === v);
+      if (keys.length) break;
+    }
     if (!keys.length) return '';
     const q = /[?？؟]\s*$/.test(text);
     if (to === 'ko') {
@@ -7351,7 +7651,8 @@
     const dst = TYPE_LANGS.find((l) => l.id === to);
     if (!dst || !dst.glossary) return '';
     const there = await langGlossaryMap(dst.glossary);
-    const vals = keys.map((k) => there && there.get(squash(k))).filter(Boolean);
+    const her = opt && opt.mine && speakerFemale() && dst.glossaryF ? await langGlossaryMap(dst.glossaryF) : null;
+    const vals = keys.map((k) => (her && her.get(squash(k))) || (there && there.get(squash(k)))).filter(Boolean);
     if (!vals.length || new Set(vals.map(phraseNorm)).size !== 1) return '';
     if (q && !/[?？؟]\s*$/.test(vals[0])) return '';
     return vals[0];
@@ -7383,11 +7684,14 @@
     return (there && there.get(squash(ko))) || '';
   }
 
-  // 언어 코드는 zh-CN 처럼 와도 된다. 표를 처음 받느라 늦으면 기다리지 않고 구글로(받기는 뒤에서 끝난다).
-  function crossLookup(text, from, to) {
-    const base = (c) => String(c || '').split('-')[0].toLowerCase();
+  // 언어 코드는 zh-CN 처럼 와도 된다. 번체(zh-TW)는 번체 용어집으로 — 앞 두 글자만 보던 때(2026-12-24 전)는 대만 사용자가 받은 말과
+  // 대만으로 보내는 말이 간체로 나왔다. 간체 ↔ 번체는 글자만 바꾸면 되니 사전을 거치지 않는다(다른 낱말이 나온다).
+  // 표를 처음 받느라 늦으면 기다리지 않고 구글로(받기는 뒤에서 끝난다).
+  function crossLookup(text, from, to, opt) {
+    const id = (c) => PHRASE_LANG_ALIAS[String(c || '').toLowerCase()] || String(c || '').split('-')[0].toLowerCase();
+    if (/^zh/.test(id(from)) && /^zh/.test(id(to))) return Promise.resolve('');
     return Promise.race([
-      crossLookupNow(String(text || '').trim(), base(from), base(to)).catch(() => ''),
+      crossLookupNow(String(text || '').trim(), id(from), id(to), opt).catch(() => ''),
       new Promise((resolve) => setTimeout(() => resolve(''), 1500)),
     ]);
   }
@@ -7402,15 +7706,30 @@
   const PHRASE_LANG_ALIAS = { 'zh-hant': 'zh-TW', 'zh-tw': 'zh-TW', 'zh-hk': 'zh-TW', 'zh-hans': 'zh', 'zh-cn': 'zh', iw: 'he', fil: 'tl', in: 'id' };
   // 용어집·표에서 쓰는 내 언어 이름. MY2(앞 두 글자)로 찾으면 번체 사용자(zh-TW)에게 간체 용어집의 말이 나왔다(2026-12-11 찾음).
   const myId = () => (MY_KO ? 'ko' : PHRASE_LANG_ALIAS[MY.toLowerCase()] || MY2);
-  const PHRASE_KO_END = /(요|다|어|아|야|지|니|냐|까|죠|네|래|자|라|해|줘|봐|워|와|돼|대|군|구나|거든|잖아|게|걸|데|고|나|가|세요)$/;
+  const PHRASE_KO_END = /(요|다|어|아|야|지|니|냐|까|죠|네|래|자|라|해|줘|봐|워|와|돼|대|군|구나|거든|잖아|게|걸|데|고|나|가|세요|파|빠|뻐|퍼|져|셔|려|커|꺼|써|쳐|켜|놔|둬|춰|꿔|쏴|떠|겨)$/; // 뒤쪽은 배고파·바빠·예뻐·꺼져·이겨 …
   function phraseLangOf(text, from) {
     const f = String(from || '').toLowerCase();
     const raw = f && f !== 'auto' ? f : String(chatScriptLang(text) || '').toLowerCase(); // 한자는 zh-CN·zh-TW 로 온다
     const id = PHRASE_LANG_ALIAS[raw] || raw.split('-')[0];
     return (id && TYPE_LANGS.find((l) => l.id === id)) || null;
   }
+  // 한국어 원문(다른 언어를 쓰는 사람): 언어별 용어집은 처음부터 '한국어=그 언어' 라 거꾸로 읽지 않고 바로 찾는다 — 직접 고른 말만,
+  // 말끝이 있는 줄만(홀로 선 이름씨는 쇼핑 용어의 뜻이 나올 수 있다 — 사과·배).
+  async function phraseFromKo(text, to) {
+    if (!PHRASE_KO_END.test(text.replace(/[\s?？!！.~…]+$/, ''))) return '';
+    if (to === 'th') {
+      await ensureGlossary();
+      const idx = buildIndex();
+      const v = glossaryLookupKeys(text).map((k) => idx.get(k)).find(Boolean) || '';
+      return /[?？]\s*$/.test(text) === TH_QUESTION.test(v) ? v : '';
+    }
+    const dst = TYPE_LANGS.find((l) => l.id === to);
+    const v = dst ? await langGlossaryLookup(text, dst, { curatedOnly: true }) : '';
+    // 용어집에는 묻는 말도 물음표 없이 적혀 있다(우는 거야=Are you crying?) — 읽는 글에서는 물음표가 없으면 묻는 말이 아니다
+    return /[?？]\s*$/.test(text) === /[?？؟]\s*$/.test(v) ? v : '';
+  }
   async function phraseOne(text, src, to) {
-    let out = await phraseCross(text, src, to);
+    let out = await (src.id === 'ko' ? phraseFromKo(text, to) : phraseCross(text, src, to));
     if (!out) return '';
     if (to === 'ko' && !PHRASE_KO_END.test(out.replace(/[?？!！.]+$/, ''))) return '';
     // 원문 끝의 느낌표·말줄임은 살린다(물음표는 phraseCross 가 붙인다)
@@ -7480,6 +7799,8 @@
   }
   const LEARN_NOSPACE = /^(ja|zh|zh-TW|yue|th|lo|km|my)$/; // 띄어 쓰지 않는 글 — 낱말 경계를 보지 않는다
   const rxEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const learnLow = (s) => s.toLowerCase().replace(/i\u0307/g, 'i'); // 터키어 İ 는 소문자로 바꾸면 두 글자(i + 점)가 된다
+  const rxTr = (s) => s.replace(/i\u0307|İ|i/g, '[iİ]'); // 정규식의 '대소문자 무시' 도 İ 와 i 를 다른 글자로 본다
   const LEARN_JOSA = '에게서|한테서|으로서|으로써|이라고|이라는|이에요|이니까|이지만|이잖아|이라면|에서는|에게는|한테는|입니다|입니까|까지|부터|에게|한테|에서|으로|로서|로써|라고|라는|예요|이야|이다|이지|이죠|이랑|이나|이요|이라|이고|처럼|보다|마저|조차|밖에|지만|잖아|라면|니까|은|는|이|가|을|를|의|에|도|만|와|과|로|야|아|다|지|죠|랑|나|요|라|고|께';
   // 하다·되다가 붙은 말(항복했습니까 → 자수했습니까)은 꼬리를 그대로 둔다
   const LEARN_VERB = '(?:하|해|했|한|할|합|함|되|돼|됐|된|될|됩|당하|당해|당했|당한|당할|시키|시켜|시켰|시킨|시킬)[가-힣]*';
@@ -7518,13 +7839,13 @@
       }
       const wrong = bad.split(',').map((w) => w.trim()).filter(Boolean);
       if (!x || !good) continue;
-      const low = x.toLowerCase();
+      const low = learnLow(x);
       out.push({
         low, x, good, put, common,
         // 정규식은 그 말이 든 줄을 처음 만났을 때 만든다
         // (한국어 원문은 뒤에 조사가 붙는다: 언니가 — 앞만 낱말 경계)
         src: () => new RegExp(lang === 'ko' ? `(?<![가-힣])${rxEsc(x).replace(/ +/g, '\\s*')}(?=(?:${LEARN_JOSA})*(?![가-힣]))`
-          : bound ? `(?<![\\p{L}\\p{M}\\p{N}])${rxEsc(x).replace(/ +/g, '\\s+')}(?![\\p{L}\\p{M}\\p{N}])` : rxEsc(x), 'giu'),
+          : bound ? `(?<![\\p{L}\\p{M}\\p{N}])${(lang === 'tr' ? rxTr(rxEsc(x)) : rxEsc(x)).replace(/ +/g, '\\s+')}(?![\\p{L}\\p{M}\\p{N}])` : rxEsc(x), 'giu'),
         into: common && !bound ? ` ${good} ` : good, // 붙여 쓰는 글에 영어를 넣을 때는 띄운다
         fix: !wrong.length
           ? null
@@ -7563,7 +7884,7 @@
     const own = (RC.learn[to] || {})[src.id];
     const all = !(LEARN_ZH.test(to) && LEARN_ZH.test(src.id)) && (RC.learn['*'] || {})[src.id];
     if (!own && !all) return null;
-    const low = t.toLowerCase();
+    const low = learnLow(t);
     const [mine, every] = await Promise.all([own ? learnMap(own, src.id, to) : [], all ? learnMap(all, src.id, to, true) : []]);
     const hits = (list) => list.filter((r) => low.includes(r.low) && r.src().test(t));
     const rules = hits(mine);
@@ -7585,15 +7906,25 @@
     // 그냥 물은 답(plain)에 이미 그 말이 있으면 그대로 둔다. 넣은 말이 제대로 옮겨졌나: 내 언어의 말이면 답에 살아 있어야 하고, 공통 표의 영어면 영어로 남지 않아야 한다(영어 사용자는 반대).
     // 로마자를 안 쓰는 내 언어면 덜 옮긴 로마자도 없어야 한다.
     const fine = (r, out) => out.toLowerCase().includes(r.good.toLowerCase()) === (!r.common || to === 'en');
+    // 넣어 물은 답에 원문 낱말이 옮겨지지 않고 남았나 — 그냥 물은 답(plain)에도 있는 낱말(이름)은 빼고 본다. 로마자를 쓰는 내 언어는
+    // 아래 로마자 검사를 못 하니 이것으로만 가린다(2026-12-23: 넣은 규칙 957개 가운데 12개가 'Ach unmöglich 불가능해' 처럼 섞였다).
+    const wordsOf = (s) => new Set(String(s || '').toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) || []);
+    const half = (q, out, plain) => {
+      if (!plain) return false;
+      const got = wordsOf(out), ok = wordsOf(`${plain} ${puts.map((r) => r.good).join(' ')}`);
+      return [...wordsOf(q)].some((w) => got.has(w) && !ok.has(w));
+    };
     return {
       mt: src.mt,
       prep: (s) => swap(s, rules.filter((r) => !r.fix && !r.put)),
       // 내 언어의 말(공통 표면 영어)을 넣어 물을 글(넣을 말이 없으면 null)과, 그 답을 써도 되는지
       put: puts.length ? (s) => swap(s, puts) : null,
-      kept: (q, out, plain) => !!out && !(plain && puts.every((r) => !r.common && plain.includes(r.good))) && puts.every((r) => !q.includes(r.good) || fine(r, out)) && !(MY_SCRIPT && /[A-Za-z]{3}/.test(out)),
-      post: (ko) => {
+      kept: (q, out, plain) => !!out && !(plain && puts.every((r) => !r.common && plain.includes(r.good))) && puts.every((r) => !q.includes(r.good) || fine(r, out)) && !(MY_SCRIPT && /[A-Za-z]{3}/.test(out)) && !half(q, out, plain),
+      // plain: 넣어 물은 답일 때 그냥 물은 답 — 그것이 대문자로 시작하면 이것도(문장 가운데에 넣은 말이 답의 맨 앞에 오는 일이 많다)
+      post: (ko, plain) => {
         let o = ko;
         for (const r of rules) if (r.fix && typeof o === 'string') o = r.fix(o);
+        if (plain && typeof o === 'string' && /^\P{L}*\p{Lu}/u.test(plain)) o = o.replace(/^(\P{L}*)(\p{Ll})/u, (_, a, b) => a + b.toUpperCase());
         return o;
       },
     };
@@ -7605,10 +7936,11 @@
   async function phraseMineNow(text, from) {
     const t = String(text || '').trim();
     const to = myId();
-    const src = t && [...t].length <= PHRASE_MAX_LEN ? phraseLangOf(t, from) : null;
+    const src = t && [...t].length <= PHRASE_MAX_LEN ? learnSrc(t, from) : null; // 한국어도 원문이다(다른 언어를 쓰는 사람)
     if (!src || src.id === to) return '';
     const rf = (RC.receive[to] || {})[src.id] || '';
-    const useGlossary = src.glossary && src.id !== 'th';
+    // 태국어 → 한국어는 제 길(chatThaiWhole·dubFromGlossary)이 따로 있다. 다른 언어를 쓰는 사람의 태국어 줄은 태국어 용어집으로(phraseCross)
+    const useGlossary = src.id === 'ko' || (src.id === 'th' ? to !== 'ko' : src.glossary);
     if (!rf && !useGlossary) return '';
     const one = async (p) => (rf && (await receiveOne(p, rf))) || (useGlossary ? await phraseOne(p, src, to) : '');
     const whole = await one(t);
@@ -7634,36 +7966,35 @@
   async function koreanToLang(value, lang, opt = {}) {
     // 내 언어가 한국어가 아니면 용어집(한국어=…)은 맞지 않는다 — 구글 번역(원문 언어는 구글이 알아본다: 영어 사용자가
     // 한국어를 섞어 써도 맞게. 내 언어로 못 박았더니 일본어 사용자의 '내일 봐요' 가 엉뚱한 태국어가 됐다 — 2026-11-05 시험).
-    if (!MY_KO) {
-      const crossed = await crossLookup(value, myId(), lang.id);
-      if (crossed) return { thai: crossed, via: '사전' };
-      return { thai: await freeTranslateOne(value, 'auto', lang.mt || lang.id, { near: true }), via: freeLabel('번역') };
-    }
-    if (lang.id === 'th') {
+    // 웃음·끝 꾸밈·말투·성별은 한국어로 쓴 말과 똑같이 살린다(2026-12-24 — 그 전에는 한국어로 쓸 때만).
+    if (MY_KO && lang.id === 'th') {
       await ensureGlossary();
       return koreanToThai(value);
     }
     // 쇼핑 검색어는 말투와 상관없다 — 예전 길 그대로
     const talk = !opt.shop;
-    // 웃음(ㅋㅋ·ㅎㅎ)은 떼고 옮긴 뒤 그 언어 웃음으로 붙인다(jajaja·kkkk·www·哈哈·wkwk…) — 뗀 나머지가 용어집에 맞기도 한다
-    const laugh = talk && RC.speech.laugh[lang.id];
-    if (laugh && /^[\sㅋㅎ]+$/.test(value) && /[ㅋㅎ]{2}/.test(value)) return { thai: laugh, via: '용어집' };
+    // 웃음(ㅋㅋ·555·jajaja·www…)은 떼고 옮긴 뒤 그 언어 웃음으로 붙인다(jajaja·kkkk·www·哈哈·wkwk…) — 뗀 나머지가 용어집에 맞기도 한다
+    const laugh = talk && laughCut(value, lang.id);
+    if (laugh && !laugh.core) return { thai: laugh.out, via: '용어집' };
     if (laugh) {
-      const head = /^\s*[ㅋㅎ]{2,}[ㅋㅎ\s]*/.exec(value);
-      const tail = /[\sㅋㅎ]*[ㅋㅎ]{2,}\s*$/.exec(value);
-      const core = (head || tail) && value.slice(head ? head[0].length : 0, tail ? value.length - tail[0].length : value.length).trim();
-      if (core && HANGUL.test(core)) {
-        const r = await koreanToLang(core, lang, opt);
-        return { ...r, thai: r.thai && `${head ? laugh + ' ' : ''}${r.thai}${tail ? ' ' + laugh : ''}` };
-      }
+      const r = await koreanToLang(laugh.core, lang, opt);
+      return { ...r, thai: r.thai && `${laugh.head ? laugh.out + ' ' : ''}${r.thai}${laugh.tail ? ' ' + laugh.out : ''}` };
     }
     // 끝에 붙은 울음(ㅠㅠ)·이모지·이모티콘(^^ ;; ♡)·말줄임(…)도 떼고 옮긴 뒤 붙인다 — 울음은 😢(한국어 다듬기와 같게), 나머지는
     // 그대로. 붙어 있으면 '고마워 😊'·'미안ㅠㅠ'·'알았어^^' 가 통째 항목과 안 맞아 구글로 갔고, '뭐 해? 😊' 는 물음표가 끝이 아니라
     // 서술 값에 맞았다(2026-11-29). 태국어 대화 엔진은 예전부터 떼어 찾는다(chatLine).
     const deco = talk && splitTailDeco(value);
-    if (deco && HANGUL.test(deco.core)) {
+    if (deco && (MY_KO ? HANGUL : LETTER).test(deco.core)) {
       const r = await koreanToLang(deco.core, lang, opt);
       return { ...r, thai: r.thai && `${r.thai} ${deco.tail}` };
+    }
+    if (!MY_KO) {
+      // 메신저의 태국어(opt.particle)는 끝말 ครับ/ค่ะ 까지
+      const end = (t) => (opt.particle && lang.id === 'th' && t ? politeThai(String(t).trim(), speechKind(value), /[?？؟]\s*$/.test(value)) : t);
+      const crossed = await crossLookup(value, myId(), lang.id, { mine: talk });
+      if (crossed) return { thai: end(talk ? speechSwap(crossed, lang) : crossed), via: '사전' };
+      if (!talk) return { thai: await freeTranslateOne(srcPrep(value, myId()), 'auto', lang.mt || lang.id, { near: true }), via: freeLabel('번역') };
+      return { thai: end(await speechTranslate(value, lang)), via: freeLabel('번역') };
     }
     if (talk && speakerFemale() && lang.glossaryF) {
       const f = await langGlossaryLookup(value, { glossary: lang.glossaryF }).catch(() => '');
@@ -7685,6 +8016,9 @@
   //  - 높임·반말: ~요·~ㅂ니다로 쓴 말을 반말(du·tu·ты·तुम)로, 반말을 높임(Sie·vous·вы·आप)으로 옮기는 언어(RC.speech.polite /
   //    casual .langs)는 영어로 옮긴 뒤 'Sir, ' / 'Hey buddy, ' 를 붙여 옮기고 부름말(Herr, · Hey Kumpel, …)을 뗀다. 독일어 높임
   //    12줄: 바로 10줄이 du → 12/12 Sie. 부름말을 못 떼면(목록에 없는 꼴) 예전처럼 바로 옮긴다. '(존댓말)' 괄호는 효과가 없었다.
+  //  - 쓰는 사람이 어느 언어를 쓰든 같다(2026-12-24): 말투는 RC.speech.kind 로 알아보고(です/ます·Sie·vous·ครับ·อาป…), 여자 신호는 영어로
+  //    옮긴 말에 '(Woman) ' 을 붙인다. 영어에 you 가 들면 상대를 여자로 만들 수 있어 붙이지 않는다. 영어로 쓰는 말은 말투가 갈리지 않아
+  //    성별만. 폴란드어·포르투갈어·베트남어의 높임(pan/pani·o senhor/a senhora·ông/bà)은 상대의 성별·나이를 알아야 해서 신호를 쓰지 않는다.
   const speakerFemale = () => cfg.chatParticle === 'ค่ะ';
   const KO_YOU = /(^|[\s,.!?])(너|네가|니가|널|너를|너한테|너랑|너도|너는|너의|당신|당신은|당신이|자기야)(?=[\s,.!?~]|$)/;
   const KO_INTIMATE = /(^|\s)(너|네가|니가|널|너를|너한테|너랑|너도|너는|너의)(\s|$)/;
@@ -7702,6 +8036,54 @@
     if (/(어|아|야|지|니|냐|자|라|해|줘|봐|래|네|군|구나|거든|잖아)$/.test(s)) return 'C';
     return '';
   }
+  const speechKinds = new Map(); // 언어 → [높임, 편한 말] 정규식
+  function speechKind(value, id = myId()) {
+    if (id === 'ko') return koSpeechKind(value);
+    if (!speechKinds.has(id)) {
+      const make = (p) => {
+        if (!p) return null;
+        try {
+          return p[0] === '=' ? new RegExp(p.slice(1).normalize('NFC'), 'u') : new RegExp(`(?<![\\p{L}\\p{M}])(?:${p.normalize('NFC')})(?![\\p{L}\\p{M}])`, 'iu');
+        } catch {
+          return null;
+        }
+      };
+      speechKinds.set(id, (RC.speech.kind[id] || []).map(make));
+    }
+    const [polite, casual] = speechKinds.get(id);
+    const t = String(value || '').normalize('NFC').trim();
+    const p = !!polite && polite.test(t);
+    const c = !!casual && casual.test(t);
+    return p === c ? '' : p ? 'P' : 'C';
+  }
+  // 웃음: 줄 전체·맨 앞·맨 뒤만 본다. 쓰는 사람 언어의 웃음(laughIn)과, 어느 언어에서나 쓰는 haha·xd(any — 한국어는 자모만).
+  // 돌려주는 값: { out: 그 언어 웃음, core: 웃음을 뗀 말('' = 웃음뿐), head, tail } 또는 null.
+  const laughRes = new Map();
+  function laughCut(value, to, from = myId()) {
+    const out = RC.speech.laugh[to];
+    if (!out) return null;
+    if (!laughRes.has(from)) {
+      const own = RC.speech.laughIn[from];
+      const wrap = (p) => `(?<![\\p{L}\\p{M}\\p{N}])(?:${p})(?![\\p{L}\\p{M}\\p{N}])`;
+      const list = [own && (/^(ko|ja|zh|zh-TW|yue|th|lo|km|my)$/.test(from) ? own : wrap(own)), from !== 'ko' && RC.speech.laughIn.any && wrap(RC.speech.laughIn.any)];
+      const one = `(?:${list.filter(Boolean).join('|')})`;
+      let r = null;
+      try {
+        if (one !== '(?:)') r = { all: new RegExp(`^\\s*(?:${one}[\\s,.!~…]*)+$`, 'iu'), head: new RegExp(`^\\s*(?:${one}[\\s,.!~]*)+`, 'iu'), tail: new RegExp(`(?:[\\s,~]*${one})+[\\s.!~]*$`, 'iu') };
+      } catch {
+        r = null;
+      }
+      laughRes.set(from, r);
+    }
+    const re = laughRes.get(from);
+    const t = String(value || '');
+    if (!re) return null;
+    if (re.all.test(t)) return { out, core: '' };
+    const h = re.head.exec(t);
+    const e = re.tail.exec(t);
+    const core = (h || e) && t.slice(h ? h[0].length : 0, e ? t.length - e[0].length : t.length).trim();
+    return core && (MY_KO ? HANGUL : LETTER).test(core) ? { out, core, head: !!h, tail: !!e } : null;
+  }
   function speechSwap(text, lang) {
     const list = speakerFemale() && RC.speech.female.swap[lang.id];
     if (!list || !text) return text;
@@ -7709,51 +8091,83 @@
     for (const [a, b] of list) t = t.split(a).join(b);
     return t;
   }
-  // 부름말 떼기 — 앞(쉼표가 없어도: 'ارے یار آپ…')이나 끝('…, mein Herr?'). 못 떼면 ''.
+  // 부름말 떼기 — 앞(쉼표가 없어도: 'ارے یار آپ…')이나 끝('…, mein Herr?'). 앞의 여는 부호(¡·„)는 남긴다. 앞뒤에 다 붙기도
+  // 한다('Сэр, …, сэр.'). 못 떼면 ''.
   function stripVocative(out, words) {
     const t = String(out || '').trim();
-    for (const w of words || []) {
+    const head = stripVocativeAt(t, words || [], true);
+    return stripVocativeAt(head || t, words || [], false) || head;
+  }
+  function stripVocativeAt(t, words, atHead) {
+    const capital = (r) => r.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, a, b) => a + b.toUpperCase());
+    for (const w of words) {
       const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const head = new RegExp(`^${esc}(?![\\p{L}\\p{M}])\\s*[,،、，!]?\\s*`, 'iu');
-      if (head.test(t)) {
-        const r = t.replace(head, '');
-        return r && /^\p{Ll}/u.test(r) ? r.charAt(0).toUpperCase() + r.slice(1) : r;
+      const head = new RegExp(`^([¡¿„“”"«‘\\s]*)${esc}(?![\\p{L}\\p{M}])\\s*([!！]?)[\\s,،、，:]*`, 'iu').exec(t);
+      if (atHead && head) {
+        const open = head[2] ? head[1].replace('¡', '') : head[1]; // '¡Oye amigo! ¿Comiste?' → '¿Comiste?'
+        const r = t.slice(head[0].length);
+        return /[\p{L}\p{N}]/u.test(r) ? capital(open + r) : '';
       }
-      const tail = new RegExp(`\\s*[,،、，]\\s*${esc}\\s*([?？!！.。؟।]*)$`, 'iu');
-      if (tail.test(t)) return t.replace(tail, '$1');
+      const tail = new RegExp(`\\s*[,،、，]\\s*${esc}\\s*([?？!！.。؟।”“"»]*)$`, 'iu');
+      if (!atHead && tail.test(t)) return t.replace(tail, '$1');
     }
     return '';
   }
+  // 신호 뒤에 붙일 영어: 첫 낱말이 흔한 기능어면 소문자로('Sir, are you busy?'). 이름(Minsu came)·I 는 그대로 — 소문자로 만들면 이름이 상한다.
+  const EN_LEAD = /^(?!I\b)(?:a|an|the|this|that|these|those|it|it's|he|she|we|they|you|my|your|his|her|our|their|what|what's|where|where's|when|who|who's|why|how|how's|which|is|isn't|are|aren't|was|were|do|don't|does|doesn't|did|didn't|can|can't|could|couldn't|will|won't|would|should|shall|may|have|haven't|has|had|let|let's|please|there|there's|here|here's|if|in|on|at|for|to|from|with|and|but|so|no|not|yes|yeah|thank|thanks|sorry|excuse|see|come|go|give|take|get|look|wait|just|now|today|tomorrow|yesterday|then|well|maybe|because|after|before|one|some|any|all|every|everything|nothing|something|good|nice|really|very|too|also|still|never|always|he's|she's|we're|they're|you're|that's)\b/i;
+  const enLead = (e) => (EN_LEAD.test(e) ? e.charAt(0).toLowerCase() + e.slice(1) : e);
+  // 옮긴 말의 말투. 한국어는 글말 '~다'(보러 갔다)도 반말로 친다 — 메신저에서 높임이 아니다.
+  const outKind = (t, id) => speechKind(t, id) || (id === 'ko' && /[가-힣](?<!니)다[\s.!?…~]*$/.test(String(t)) ? 'C' : '');
   async function speechTranslate(value, lang) {
     const mt = lang.mt || lang.id;
     const S = RC.speech;
-    const fem = speakerFemale() && S.female.langs.includes(lang.id) && !/[?？]\s*$/.test(value) && !KO_YOU.test(value);
-    const kind = koSpeechKind(value);
-    const reg = kind === 'P' ? S.polite : kind === 'C' ? S.casual : null;
-    if (reg && reg.langs.includes(lang.id) && reg.strip[lang.id]) {
-      try {
-        const en = String(await freeTranslateOne(value, 'ko', 'en')).trim();
-        if (en && !HANGUL.test(en)) {
-          const lead = /^(I|I'\w+|OK|Okay)\b/.test(en) ? en : en.charAt(0).toLowerCase() + en.slice(1);
-          let out = String(await freeTranslateOne((fem ? S.female.enCue : '') + reg.cue + lead, 'en', mt)).trim();
-          if (fem) out = PAREN_HEAD.test(out) ? out.replace(PAREN_HEAD, '') : '';
-          const t = out && stripVocative(out, reg.strip[lang.id]);
-          if (t) return speechSwap(t, lang);
+    const me = myId();
+    // 한국어가 아닌 말은 자막·받은 말과 같은 손질(줄임말 풀기) 뒤에. 원문 언어는 구글이 알아본다(영어를 섞어 쓰기도 한다).
+    const text = MY_KO ? value : srcPrep(value, me);
+    const from = MY_KO ? 'ko' : 'auto';
+    const direct = () => freeTranslateOne(text, from, mt, { near: true }).then(String);
+    const fem = speakerFemale() && S.female.langs.includes(lang.id) && !/[?？؟]\s*$/.test(value) && !(MY_KO && KO_YOU.test(value));
+    const said = speechKind(value, me);
+    // 쓴 말의 말투를 모르는데(영어 등) 받는 말은 말끝마다 높임을 골라야 하면(한국어·일본어) 높임으로
+    const kind = said || (!MY_KO && S.polite.always.includes(lang.id) ? 'P' : '');
+    const want = kind === 'P' ? S.polite : kind === 'C' ? S.casual : null;
+    const reg = want && want.langs.includes(lang.id) && want.strip[lang.id] && !want.skip.includes(`${me}>${lang.id}`) ? want : null;
+    if (!reg && !fem) return speechSwap(await direct(), lang);
+    // 한국어로 쓴 여자 말: '(여자) ' 를 붙여 묻고 괄호를 뗀다(영어를 거치지 않는다)
+    const womanKo = async () => {
+      const out = String(await freeTranslateOne(S.female.cue + value, 'ko', mt).catch(() => ''));
+      return PAREN_HEAD.test(out) ? out.replace(PAREN_HEAD, '').trim() : '';
+    };
+    if (!reg && MY_KO) return speechSwap((await womanKo()) || (await direct()), lang);
+    const other = kind === 'P' ? 'C' : 'P';
+    let fail = null;
+    // 바로 옮긴 것과 영어를 함께 묻는다 — 말투가 이미 맞으면 거기서 끝난다
+    const [plain, en] = await Promise.all([
+      direct().catch((e) => ((fail = e), '')),
+      me === 'en' ? text : freeTranslateOne(text, from, 'en').then((t) => String(t).trim()).catch(() => ''),
+    ]);
+    const got = plain && outKind(plain, lang.id);
+    const fits = !reg || (said ? got === kind : got !== other); // 말투를 모르는 말은 낮춤만 아니면 된다
+    const woman = fem && !!en && (MY_KO || !/\b(?:you|your|yours|yourself)\b/i.test(en));
+    if (plain && fits && !woman) return speechSwap(plain, lang);
+    let first = '';
+    if (en && !untranslated(en, 'en')) {
+      for (const cue of reg ? reg.cues[lang.id] || [reg.cue] : ['']) {
+        try {
+          let out = String(await freeTranslateOne((woman ? S.female.enCue : '') + cue + (cue ? enLead(en) : en), 'en', mt)).trim();
+          if (woman) out = PAREN_HEAD.test(out) ? out.replace(PAREN_HEAD, '') : '';
+          const t = out && (reg ? stripVocative(out, reg.strip[lang.id]) : out);
+          if (!t) continue;
+          if (!reg || outKind(t, lang.id) !== other) return speechSwap(t, lang);
+          first = first || t;
+        } catch (e) {
+          fail = fail || e;
         }
-      } catch {
-        /* 아래 길로 */
       }
     }
-    if (fem) {
-      try {
-        const out = String(await freeTranslateOne(S.female.cue + value, 'ko', mt));
-        const t = PAREN_HEAD.test(out) ? out.replace(PAREN_HEAD, '').trim() : '';
-        if (t) return speechSwap(t, lang);
-      } catch {
-        /* 아래 길로 */
-      }
-    }
-    return speechSwap(await freeTranslateOne(value, 'ko', mt, { near: true }), lang);
+    const t = (fem && MY_KO && !first && (await womanKo())) || (woman && first) || plain || first;
+    if (!t && fail) throw fail;
+    return speechSwap(t, lang);
   }
 
   // 사이트가 입력칸을 새 칸으로 바꿔 끼우는 일이 있다 — 위키백과는 검색칸을 처음 누르면 Vue 검색칸으로 바꾸며 그때 값을
@@ -7779,7 +8193,13 @@
     setBadge(`${MY_KO ? '한국어를 ' : ''}${langName(lang)}로 바꾸는 중…`);
     try {
       const { thai, via, note } = await koreanToLang(value, lang);
-      if (!thai || untranslated(thai, value)) throw new Error('번역 결과가 비어 있습니다');
+      if (!thai || untranslated(thai, lang.id)) throw new Error('번역 결과가 비어 있습니다');
+      ourText = String(thai).trim();
+      // 같은 글자를 쓰는 언어로 이미 쓴 말(영어 사용자가 스페인어로)은 그대로 온다 — 확인 Enter 없이 바로 찾는다(쇼핑몰 검색과 같다)
+      if (!MY_KO && ourText === value) {
+        submitGeneric(input);
+        return;
+      }
       input = liveInput(input, value);
       setInputValue(input, thai);
       // 쓴 바로 뒤에 바꿔 끼우는 사이트도 있을 수 있다 — 조금 뒤 한 번 더 본다
@@ -7895,7 +8315,7 @@
       document.body.appendChild(genericChip);
     }
     genericChip.textContent = lang.chip;
-    genericChip.title = `입력한 한국어를 ${lang.name}로 바꿉니다 (Enter 와 같음)`;
+    genericChip.title = `입력한 한국어를 ${lang.name}로 바꿉니다 (Enter 와 같음)`; // 다른 언어 사용자에게는 표(ui-<내 언어>.txt)의 '쓴 말을 …로 바꿉니다' 가 보인다
     const r = input.getBoundingClientRect();
     const w = 58;
     const outside = r.right + 6 + w < innerWidth;
@@ -7949,7 +8369,7 @@
     markNoTranslate(bar);
     const langs = document.createElement('div');
     langs.className = 'lzk-langs';
-    for (const l of myTypeLangs()) {
+    for (const l of langsInOrder(myTypeLangs(), langLabel)) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = langLabel(l);
@@ -8397,20 +8817,18 @@
     let ask = [];
     for (const s of batch) {
       s.tried = true;
-      // 태국어 밖의 자막: 속어·욕·상표를 구글이 아는 말로(SUB_PREP — 태국어는 아래 chatPrepThai 가 맡는다).
-      if (d.lang !== 'th') {
-        const p = subPrep(s.src, d.from || d.lang);
-        if (p !== s.src) s.prep = p;
-      }
       // 이미 내 언어인 자막은 옮기지 않는다(히브리어 iw·필리핀어 fil 처럼 유튜브 코드가 다른 언어도 — YT_MY_RE).
       if (d.lang && YT_MY_RE.test(d.lang)) {
         s.ko = s.src;
         continue;
       }
+      // 속어·욕·상표·줄임말을 구글이 아는 말로(srcPrep — 원문 언어마다 표 하나, 어느 내 언어에서나 같다)
+      const p = srcPrep(s.src, d.from || d.lang);
+      if (p !== s.src) s.prep = p;
       if (MY_KO && d.lang === 'th') {
         // 영상은 나에게 하는 말이 아니라서 호칭(พี่→오빠)은 바꾸지 않는다(mine = true).
-        s.prep = chatPrepThai(s.src, true, '');
-        const hit = chatThaiWhole(s.prep) || dubFromGlossary(s.prep);
+        const th = chatPrepThai(s.src, true, '');
+        const hit = chatThaiWhole(th) || dubFromGlossary(th);
         if (hit) {
           s.ko = hit;
           continue;
@@ -8418,6 +8836,11 @@
       }
       ask.push(s);
     }
+    // 손질이 바꾼 줄은 원래 글로도 한 번 — 받는 말 표·문장 용어집에는 원래 글로 적혀 있다
+    const changed = ask.filter((s) => s.prep);
+    const whole = await Promise.all(changed.map((s) => phraseMine(s.src, d.lang || 'auto')));
+    changed.forEach((s, i) => whole[i] && (s.ko = whole[i]));
+    ask = ask.filter((s) => !s.ko);
     ask = await pcMtDub(d, ask);
     if (!ask.length) return;
     const pieces = ask.map((s) => subPieces(s.prep || s.src));
@@ -8433,7 +8856,7 @@
     ask.forEach((s, i) => {
       const parts = pieces[i].map(() => got[k++]);
       let ko = parts.every(Boolean) ? parts.join(sep) : null;
-      if (ko && d.lang === 'th' && MY2 !== 'th') ko = THAI.test(ko) ? null : MY_KO ? chatFixKorean(ko, s.prep) : ko;
+      if (ko && d.lang === 'th' && MY2 !== 'th') ko = THAI.test(ko) ? null : MY_KO ? chatFixKorean(ko, s.prep || s.src) : ko;
       s.ko = ko || null;
     });
   }
@@ -8491,7 +8914,7 @@
     if (!d.lang) {
       const all = cues.map((c) => c.text).join(' ');
       d.lang = THAI.test(all) ? 'th' : HANGUL.test(all) && !/[A-Za-z]{3}/.test(all) ? 'ko'
-        : !MY_KO && MY_SCRIPT && MY_SCRIPT.test(all) ? MY2 : '';
+        : otherLang(all) || (!MY_KO && MY_SCRIPT && MY_SCRIPT.test(all) ? MY2 : '');
     }
     const old = new Map(d.sentences.map((s) => [`${s.start}|${s.src}`, s]));
     d.cues = cues;
@@ -9473,9 +9896,8 @@
       const cues = ttParseVtt(await ttFetchVtt(cap.urls));
       ttCues.set(id, cues);
       const lang = ttLang(cap);
-      // 번역은 저장해 두는 번역(cache)에 남는다 — 그 영상을 틀면 dubTranslate 가 바로 꺼내 쓴다. 태국어는 다듬기를 거쳐
-      // 다른 글로 묻기 때문에 미리 옮기지 않는다(용어집이라 빠르다).
-      if (cues.length && !ttMine(lang) && !(MY_KO && lang === 'th')) await translateToKorean(ttSentences(cues).map((s) => subPrep(s.src, lang)), lang, { talk: true });
+      // 번역은 저장해 두는 번역(cache)에 남는다 — 그 영상을 틀면 dubTranslate 가 바로 꺼내 쓴다(같은 손질을 거친 같은 글로 묻는다).
+      if (cues.length && !ttMine(lang)) await translateToKorean(ttSentences(cues).flatMap((s) => subPieces(srcPrep(s.src, lang))), lang, { talk: true });
     } catch {
       /* 그 영상을 틀 때 다시 받는다 */
     } finally {
@@ -9820,7 +10242,7 @@
     if (!meta) return false;
     const s = [meta.title, meta.author, ...(meta.keywords || [])].join(' ');
     const mineRe = MY_KO ? /[가-힣]/g : MY_SCRIPT ? new RegExp(MY_SCRIPT.source, 'g') : null;
-    if (!mineRe) return false; // 로마자 언어는 제목 글자로 못 가른다
+    if (!mineRe || otherLang(s)) return false; // 로마자 언어는 제목 글자로 못 가른다. 같은 글자를 쓰는 다른 언어의 제목이면 내 말이 아니다
     const ko = (s.match(mineRe) || []).length;
     const other = (s.match(/[A-Za-z가-힣฀-๿぀-ヿ一-鿿Ѐ-ӿ؀-ۿऀ-ॿ]/g) || []).length - ko;
     return ko > 0 && ko * 2.5 >= other;
@@ -9969,10 +10391,13 @@
   // (2026-11-01, 사용자 영상 KUZEfOmTQpY). 플레이어가 부른 주소(그 영상의 보안 표가 붙은)에서 lang·kind 만
   // 바꿔 차례로 받아 본다: 사람이 만든 한국어 → 같은 언어의 사람이 만든 자막 → 플레이어가 고른 그대로.
   // 없는 자막은 빈 답이 온다.
-  // 토막 난 내 언어 자막(dubChopped) 대신 쓸 자막들의 차례: 원래 말소리의 언어(orig — 페이지 쪽 조각이 알려 준다), 모르면 흔한 원문부터.
+  // 토막 난 내 언어 자막(dubChopped) 대신 쓸 자막들의 차례: 원래 말소리의 언어(orig — 페이지 쪽 조각이 알려 준다), 모르면 자동 자막의
+  // 언어(유튜브가 받아 적은 말 = 말소리), 그다음은 다른 말로 옮긴 자막이 흔히 바탕으로 삼는 영어, 나머지는 유튜브가 준 차례대로.
+  // 2026-12-23 전에는 중국어·일본어·한국어·영어·태국어가 늘 앞이라 스페인어·아랍어 영상도 중국어 번역 자막부터 썼다.
   function ytInstead(tracks, orig) {
-    const base = (t) => t.split('-')[0].toLowerCase();
-    const order = [...(orig ? [base(orig)] : []), 'zh', 'ja', 'ko', 'en', 'th'];
+    const base = (t) => t.split(/[-:]/)[0].toLowerCase();
+    const said = (tracks || []).filter((t) => t.endsWith(':asr')).map(base);
+    const order = [...(orig ? [base(orig)] : said), 'en'];
     const at = (t) => (order.includes(base(t)) ? order.indexOf(base(t)) : order.length);
     return (tracks || []).filter((t) => !t.includes(':') && !YT_MY_RE.test(t)).sort((a, b) => at(a) - at(b)).slice(0, 4);
   }
@@ -11953,8 +12378,8 @@
     if (phrased) return phrased;
     const pc = await pcMt(text, lang); // PC 번역기(켜져 있으면)
     if (pc) return pc;
-    text = subPrep(text, lang); // 속어·욕·상표·글자 인식 실수를 구글이 아는 말로(아래 SUB_PREP)
-    if (MY_KO && usesAI(cfg.pageEngine) && aiKey()) return (await translateToKorean([text], from, { talk: true }))[0] || '';
+    text = srcPrep(text, lang); // 속어·욕·상표·글자 인식 실수를 구글이 아는 말로
+    if (usesAI(cfg.pageEngine) && aiKey()) return (await translateToKorean([text], from, { talk: true }))[0] || '';
     const learned = await learnFor(text, lang); // 배운 말 표(learnNow 위 설명)
     if (learned) text = learned.prep(text);
     const ask = async (q, sl = from) => {
@@ -11969,7 +12394,8 @@
       plain.catch(() => {}); // 아래에서 다시 기다린다
       const q = learned.put(text);
       const out = q === text ? '' : await ask(q, learned.mt).catch(() => ''); // 둘을 함께 물어 늦어지지 않게
-      if (learned.kept(q, out, await plain.catch(() => ''))) return koPost(learned.post(out));
+      const just = await plain.catch(() => '');
+      if (learned.kept(q, out, just)) return koPost(learned.post(out, just));
     }
     const out = await plain;
     return out && out !== text ? koPost(learned ? learned.post(out) : out) : out;
@@ -13071,8 +13497,12 @@
     for (const [code, re] of CHAT_SCRIPT_LANGS) if (re.test(t)) return code;
     const han = (t.match(/[一-鿿]/g) || []).length; // 한자가 다른 글자보다 많으면('我们去KFC吧')
     if (han && han >= (t.match(/[A-Za-zЀ-ӿ؀-ۿऀ-ॿ]/g) || []).length) return chatHanLang(t);
-    return null;
+    return scriptMark(t) || null; // 아랍·키릴·데바나가리 글자는 언어마다의 표시로(없으면 모름)
   }
+
+  // 글자는 내 언어와 같은데 어느 언어인지 표시가 없는 글(가나 없는 짧은 한자말, 'буруу', 'नमस्कार') — 구글이 알아본 언어로 가린다.
+  const chatUnsure = (t) => (MY2 === 'ja' ? /[一-鿿]{2}/.test(t) && !/[ぁ-ゖァ-ヺ]/.test(t) : /^(ar|ur|hi|mr|ru|mn)$/.test(MY2) && MY_SCRIPT.test(t) && !scriptMark(t));
+  const chatNotMine = (code) => !!code && String(code).split('-')[0].toLowerCase() !== MY2;
 
   // 옮길 말풍선인가: 글자가 두 개 넘고 내 언어 글자가 거의 없으면. 태국어가 있으면 예전처럼 늘 옮긴다
   // ('พี่คิดถึง 푸이' 처럼 한글 이름이 섞여도). 내 언어가 로마자 언어(영어 등)면 글자로는 못 가르니 옮겨 보고,
@@ -13080,6 +13510,8 @@
   function chatForeign(t) {
     if (THAI.test(t) && MY2 !== 'th') return true;
     const s = t.replace(CHAT_NOT_WORDS, '');
+    // 같은 글자를 쓰는 다른 언어(일본어 사용자에게 온 중국어, 아랍어 사용자에게 온 우르두어 …)
+    if (otherLang(s) || (chatUnsure(s) && chatNotMine(chatLangCache.get(t)))) return true;
     const all = (s.match(/\p{L}/gu) || []).length;
     const mine = MY_SCRIPT ? (s.match(new RegExp(MY_SCRIPT.source, 'g')) || []).length : 0;
     return all - mine >= 2 && mine * 5 < all - mine;
@@ -13124,7 +13556,10 @@
       for (const d of chatBubbles(log).slice(-40)) {
         if (chatBubbleMine(d, lr)) continue;
         const t = bubbleText(d);
-        if (!chatForeign(t)) continue;
+        if (!chatForeign(t)) {
+          if (collect && chatUnsure(t) && !chatLangCache.has(t) && (t.match(/\p{L}/gu) || []).length >= 4) collect.push(t);
+          continue;
+        }
         const code = chatScriptLang(t) || chatLangCache.get(t);
         if (code === undefined) {
           if (collect && (t.replace(CHAT_NOT_WORDS, '').match(/\p{L}/gu) || []).length >= 4) collect.push(t);
@@ -13156,6 +13591,8 @@
       const codes = await detectLangs(todo);
       if (codes.every((c) => !c)) chatDetectRetryAt = Date.now() + 60000; // 구글이 답을 못 줬다 — 잠시 뒤에
       else todo.forEach((t, i) => chatLangCache.set(t, codes[i]));
+      // 글자만으로는 내 말 같던 말풍선이 다른 언어로 밝혀졌다 — 옮기러 다시 본다
+      if (todo.some((t) => chatUnsure(t) && chatNotMine(chatLangCache.get(t)))) scheduleChatScan();
       if (chatLangCache.size > 3000) chatLangCache.clear();
     } catch {
       chatDetectRetryAt = Date.now() + 60000;
@@ -13205,6 +13642,9 @@
     // 어느 나라 사람인지 글자로 모른다 — 다른 대화방에서 상대가 마지막으로 쓴 언어로(없으면 쓴 그대로 보낸다).
     const name = chatPartnerName();
     if (!name) return null;
+    // 내 언어의 글자로 쓴 이름(일본 사람의 한자 이름 田中, 몽골 사람의 키릴 이름, 파키스탄 사람의 아랍 글자 이름)은 같은 나라 사람으로
+    // 본다 — 2026-12-24 전에는 차례로 중국어·러시아어·아랍어로 바꿔 보내려 했다.
+    if (!MY_KO && MY_SCRIPT && MY_SCRIPT.test(name) && !otherLang(name)) return null;
     const byName =
       chatScriptLang(name) ||
       (/[Ѐ-ӿ]/.test(name) ? 'ru' : /[؀-ۿ]/.test(name) ? 'ar' : /[ऀ-ॿ]/.test(name) ? 'hi' : '');
@@ -13253,9 +13693,11 @@
   // 존댓말(~요·~니다)로 썼을 때만 설정한 끝말을 붙인다. 반말에는 붙이지 않는다.
   // 낱말 끝과 겹치는 꼴은 떼지 않는다: คุ้มค่า·ตั้งค่า(ค่า), บังคับ(คับ), โยคะ(คะ).
   const TH_PARTICLE_END = /\s*(ครับผม|ครับ|(?<![ก-๙])คับ|ค่ะ|(?<!โย)คะ|(?<![ก-๙])ค่า)(?=[\s?!.？！]*$)/;
-  function addPoliteParticle(ko, th) {
+  // 쓰는 사람의 언어는 상관없다 — 한국어는 말끝(addPoliteParticle), 다른 언어는 speechKind 로 높임·반말을 안다.
+  function politeThai(th, kind, ask) {
     const p = cfg.chatParticle;
     if (!p) return th;
+    const had = TH_PARTICLE_END.test(th);
     th = th.replace(TH_PARTICLE_END, '');
     // 값·번역 가운데 박힌 끝말도 설정한 성별로 맞춘다: 안녕히계세요=สวัสดีครับ ไว้คุยกัน 이 여성 설정이면
     // สวัสดีค่ะ. สครับ(스크럽)·คะแนน(점수)은 낱말이라 그대로 둔다. 반말에도 적용.
@@ -13264,12 +13706,16 @@
     const female = /ค่ะ|(?<!โย)คะ(?=[\s?!.？！]|$)/.test(th); // โยคะ(요가)는 끝말이 아니다
     if (p === 'ค่ะ' && male && !female) th = th.replace(/(?<!ส)ครับ(?:ผม)?/g, 'ค่ะ').replace(/นะค่ะ/g, 'นะคะ');
     else if (p === 'ครับ' && female && !male) th = th.replace(/ค่ะ|(?<!โย)คะ(?=[\s?!.？！]|$)/g, 'ครับ');
+    // 말투를 모르는 말(영어 등)은 번역이 붙였을 때만 내 성별로 다시 붙인다
+    if (kind !== 'P' && !(kind === '' && had)) return th;
+    const word = p === 'ค่ะ' && (ask || /นะ[\s?!.？！]*$/.test(th)) ? 'คะ' : p; // นะคะ
+    return th.replace(/([\s?!.？！]*)$/, `${word}$1`);
+  }
+  function addPoliteParticle(ko, th) {
     // '~니까' 는 받침 ㅂ 다음(갑니까·입니까·습니까)만 존댓말이다. '그러니까·아프니까' 는 반말.
     const m = ko.match(/(.)니까[\s?!.~？！]*$/);
     const formalAsk = !!m && (m[1] === '습' || (m[1] >= '가' && m[1] <= '힣' && (m[1].charCodeAt(0) - 0xac00) % 28 === 17));
-    if (!formalAsk && !/(요|니다|세요|십시오|죠)[\s?!.~？！]*$/.test(ko)) return th;
-    const word = p === 'ค่ะ' && (/[?？]\s*$/.test(ko) || /นะ[\s?!.？！]*$/.test(th)) ? 'คะ' : p; // นะคะ
-    return th.replace(/([\s?!.？！]*)$/, `${word}$1`);
+    return politeThai(th, formalAsk || /(요|니다|세요|십시오|죠)[\s?!.~？！]*$/.test(ko) ? 'P' : 'C', /[?？]\s*$/.test(ko));
   }
 
   // 물음표로 끝난 말에 묻는 꼴이 아닌 용어집 값을 쓰면 뜻이 바뀐다(밥먹었어요=กินข้าวแล้ว).
@@ -14730,11 +15176,8 @@
 
   async function chatKoreanToThai(text) {
     // 내 언어가 한국어가 아니면 용어집·한국어 말투 다듬기는 맞지 않는다 — 내 말 → 태국어 구글 번역.
-    if (!MY_KO) {
-      const crossed = await crossLookup(text, myId(), 'th');
-      if (crossed) return { thai: crossed, via: '사전' };
-      return { thai: (await freeTranslateOne(text, 'auto', 'th')).trim(), via: freeLabel('번역') };
-    }
+    // 끝말(ครับ/ค่ะ)은 그 언어의 말투를 보고 붙인다(koreanToLang 의 particle).
+    if (!MY_KO) return chatMineToLang(text, TYPE_LANGS.find((l) => l.id === 'th') || { id: 'th', mt: 'th' }, { particle: true });
     await ensureGlossary();
     const idx = buildIndex();
     const out = [];
@@ -14755,17 +15198,25 @@
 
   // 태국어가 아닌 언어로 보내기: 그 언어의 용어집(한국어 사용자) → 구글 번역(language bar 와 같은 koreanToLang).
   // 줄마다 옮겨 줄을 살린다. 말투 다듬기(끝말 ครับ/ค่ะ 등)는 태국어에만 있다.
-  async function chatKoreanToLang(text, lang) {
-    if (lang.id === 'th') return chatKoreanToThai(text);
+  function chatKoreanToLang(text, lang) {
+    return lang.id === 'th' ? chatKoreanToThai(text) : chatMineToLang(text, lang);
+  }
+  // 메신저에서 바꿔 보낼 말인가 — 내 말이거나, 내 언어 식 웃음뿐인 말(555·www — 상대에게는 숫자·알파벳일 뿐이다)
+  const chatMine = (v, id) => isMine(v, id) || (!MY_KO && !!v && String(v).trim() !== ourText && laughOnly(v, id));
+  const laughOnly = (v, id) => {
+    const l = laughCut(v, String(id || ''));
+    return !!l && !l.core && l.out !== String(v).trim();
+  };
+  async function chatMineToLang(text, lang, opt) {
     const out = [];
     const vias = new Set();
     for (const raw of text.split('\n')) {
       const line = raw.trim();
-      if (!line || !isMine(line, lang.id)) {
+      if (!line || !chatMine(line, lang.id)) {
         out.push(line);
         continue;
       }
-      const { thai, via } = await koreanToLang(line, lang);
+      const { thai, via } = await koreanToLang(line, lang, opt);
       if (!thai) return { thai: '', via };
       out.push(String(thai).trim());
       vias.add(via);
@@ -14825,13 +15276,13 @@
       // 상대 말풍선의 언어를 아직 구글에 묻는 중이면 기다린다(첫 Enter 가 엉뚱한 언어로 가지 않게).
       await chatDetectLangs().catch(() => {});
       lang = chatTarget();
-      if (!lang || !isMine(value, lang.id)) {
+      if (!lang || !chatMine(value, lang.id)) {
         await chatSend(ed); // 알아보니 바꿀 방이 아니다 — 쓴 그대로 보낸다
         return;
       }
       setBadge(`${langName(lang)}로 바꾸는 중…`);
       const { thai, via } = await chatKoreanToLang(value, lang);
-      if (!thai || untranslated(thai, value)) throw new Error('번역 결과가 비어 있습니다');
+      if (!thai || untranslated(thai, lang.id)) throw new Error('번역 결과가 비어 있습니다');
       if (composerText(ed) !== value) throw new Error('그 사이 입력칸 글자가 바뀌었습니다');
       await setComposerText(ed, thai);
       if (composerText(ed) !== flatText(thai)) await setComposerText(ed, thai, 150); // 한 번 더, 천천히
@@ -14857,7 +15308,7 @@
     const lang = chatTarget();
     refreshLangBar(); // 메신저에서는 막대도 이 대화방의 언어를 보여 준다
     const ed = chatComposer(document.activeElement);
-    if (!ed || !isMine(ed.textContent, lang ? lang.id : '')) {
+    if (!ed || !chatMine(ed.textContent, lang ? lang.id : '')) {
       if (chatChip) chatChip.style.display = 'none';
       return;
     }
@@ -14872,12 +15323,22 @@
         e.stopPropagation();
         const id = chatThreadId();
         if (!id) return;
-        // 끄기 = 그대로. 켜기 = 다시 저절로(상대 언어) — 상대 말이 없어 모르면 언어 막대에서 고른 언어, 그것도 없으면 태국어.
+        // 끄기 = 그대로. 켜기 = 다시 저절로(상대 언어) — 상대 말이 없어 모르면 언어 막대에서 고른 언어, 다른 대화방의 상대가
+        // 마지막으로 쓴 언어. 그것도 없으면 언어 막대를 펼쳐 고르게 한다(2026-12-23 전에는 말없이 태국어로 보냈다).
         if (chatTarget()) chatThreads[id] = false;
         else {
           delete chatThreads[id];
           chatLangMemo = null;
-          if (!chatTarget()) chatThreads[id] = typeLang || 'th';
+          if (!chatTarget()) {
+            const guess = typeLang || (chatLastLang.split('-')[0].toLowerCase() !== MY2 ? chatLastLang : '');
+            if (!guess) {
+              GM_setValue(CHAT_THREADS, chatThreads);
+              document.getElementById('lzk-langbar')?.setAttribute('data-open', '');
+              toast('보낼 언어를 고르세요.', 3000);
+              return updateChatChip();
+            }
+            chatThreads[id] = guess;
+          }
         }
         GM_setValue(CHAT_THREADS, chatThreads);
         chatLangMemo = null;
@@ -15802,8 +16263,8 @@
       const lr = log ? log.getBoundingClientRect() : null;
       const partner = log ? chatPartnerGender(log, lr) : '';
       const mine = todo.map(([d]) => (lr ? chatBubbleMine(d, lr) : false));
-      // 손질(พี่→오빠 같은 한국어 호칭)·표·말투 다듬기는 태국어를 한국어로 옮길 때만 — 다른 언어이거나 내 언어가
-      // 한국어가 아니면 원문 그대로 구글로(원문 언어는 구글이 알아본다).
+      // 부르는 말(พี่→오빠 같은 한국어 호칭)·한국어 말투 다듬기는 태국어를 한국어로 옮길 때만. 줄임말·오타·속어 손질(srcPrep)은
+      // 아래에서 줄마다 — 어느 언어든, 내 언어가 무엇이든.
       const thai = todo.map(([, src]) => MY_KO && THAI.test(src));
       const prepped = todo.map(([d, src], i) => (thai[i] ? chatPrepThai(src, mine[i], partner) : src));
       const whole = prepped.map((s, i) => (thai[i] ? chatThaiWhole(s) : ''));
@@ -15811,6 +16272,11 @@
       // 여러 줄 말풍선은 줄마다 옮겨 줄을 살린다(묶어 옮기면 한 덩어리로 뭉친다).
       const split = (s) => s.split(/\n+/).map((l) => l.trim()).filter(Boolean);
       const lines = [...new Set(ask.flatMap(split))];
+      // 줄마다의 원문 언어: 글자 → 구글이 알아본 그 말풍선의 언어 → 이 대화방 상대 언어. 로마자·키릴 글자를 쓰는 언어도 받는 말 표·
+      // 배운 말 표·손질 표를 쓰게(예전에는 글자만으로 아는 언어만 썼다).
+      const partnerLang = chatPartnerLang();
+      const lineLang = new Map();
+      prepped.forEach((s, i) => split(s).forEach((l) => lineLang.set(l, chatScriptLang(l) || chatLangCache.get(todo[i][1]) || partnerLang)));
       const dict = lines.length ? await chatDictLines(lines) : new Map();
       const rest = lines.filter((l) => !dict.has(l));
       // 태국어 줄은 아래 chatFixKorean 이 다듬고, 다른 언어 줄은 koPost(번역투·합니다체 → 해요체)로
@@ -15819,7 +16285,7 @@
       const restOther = rest.filter((l) => !thaiLine(l));
       const [gotTh, gotOther] = await Promise.all([
         restTh.length ? translateToKorean(restTh, 'auto', { learn: true }) : [],
-        restOther.length ? translateToKorean(restOther, 'auto', { talk: true }) : [],
+        restOther.length ? translateToKorean(restOther.map((l) => srcPrep(l, lineLang.get(l))), 'auto', { talk: true, lang: partnerLang }) : [],
       ]);
       const byLine = new Map([...dict, ...restTh.map((l, i) => [l, gotTh[i]]), ...restOther.map((l, i) => [l, gotOther[i]])]);
       const kos = new Map(
@@ -15839,8 +16305,9 @@
           return;
         }
         const orig = mine[i] ? chatSentLog.find((e) => sentKey(e.th) === sentKey(src))?.ko || '' : '';
-        // 옮긴 말에 태국어가 남았거나(태국어 말풍선), 한국어 사용자인데 한글이 하나도 없으면 못 옮긴 것 — 잠시 뒤 다시.
-        const bad = !ko || (THAI.test(src) && THAI.test(ko)) || (MY_KO && !HANGUL.test(ko));
+        // 옮긴 말에 태국어가 남았거나(태국어 말풍선 — 내 언어가 태국어면 당연하다), 내 언어의 글자가 하나도 없으면 못 옮긴 것 —
+        // 잠시 뒤 다시.
+        const bad = !ko || (MY2 !== 'th' && THAI.test(src) && THAI.test(ko)) || (MY_KO ? !HANGUL.test(ko) : MY_SCRIPT ? !MY_SCRIPT.test(ko) : false);
         if (!bad) attachKorean(d, src, ko, orig);
         else chatFailed.set(d, { src, at: Date.now() });
       });
@@ -15885,7 +16352,7 @@
           return;
         }
         const lang = chatTarget();
-        if (!lang || !isMine(ed.textContent, lang.id)) return;
+        if (!lang || !chatMine(ed.textContent, lang.id)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         chatConvertAndSend(ed);

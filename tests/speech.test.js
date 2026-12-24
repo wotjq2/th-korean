@@ -77,9 +77,10 @@ test('높임: 영어로 옮긴 뒤 Sir, 를 붙여 옮기고 부름말을 뗀다
   const s = load({ config, http: g.http });
   const r = await s.peek('koreanToLang')('바쁘세요?', lang(s, 'de'));
   assert.equal(r.thai, 'Sind Sie beschäftigt?');
-  assert.deepEqual(g.asked, [['ko', 'en', '바쁘세요?'], ['en', 'de', 'Sir, are you busy?']]);
+  // 바로 옮긴 것과 영어를 함께 묻고, 바로 옮긴 말이 높임이 아니면 신호를 붙여 한 번 더
+  assert.deepEqual(g.asked, [['ko', 'de', '바쁘세요?'], ['ko', 'en', '바쁘세요?'], ['en', 'de', 'Sir, are you busy?']]);
   // 끝에 붙은 부름말도
-  const g2 = google((q, sl, tl) => (tl === 'en' ? 'Are you busy?' : 'Sind Sie beschäftigt, mein Herr?'));
+  const g2 = google((q, sl, tl) => (tl === 'en' ? 'Are you busy?' : sl === 'ko' ? 'Bist du beschäftigt?' : 'Sind Sie beschäftigt, mein Herr?'));
   const s2 = load({ config, http: g2.http });
   assert.equal((await s2.peek('koreanToLang')('바쁘세요?', lang(s2, 'de'))).thai, 'Sind Sie beschäftigt?');
 });
@@ -176,7 +177,7 @@ test('반말: Hey buddy, 를 붙여 옮기고 쉼표 없는 부름말도 뗀다(
   const g = google((q, sl, tl) => (tl === 'en' ? 'Did you eat?' : q === 'Hey buddy, did you eat?' ? 'ارے یار کیا تم نے کھانا کھایا؟' : 'کیا آپ نے کھانا کھایا؟'));
   const s = load({ config: JSON.stringify(baseConfig), http: g.http });
   assert.equal((await s.peek('koreanToLang')('밥 먹었어?', lang(s, 'ur'))).thai, 'کیا تم نے کھانا کھایا؟');
-  assert.deepEqual(g.asked, [['ko', 'en', '밥 먹었어?'], ['en', 'ur', 'Hey buddy, did you eat?']]);
+  assert.deepEqual(g.asked, [['ko', 'ur', '밥 먹었어?'], ['ko', 'en', '밥 먹었어?'], ['en', 'ur', 'Hey buddy, did you eat?']]);
 });
 
 test('말끝 가르기: ㅂ니다·ㅂ니까 는 높임, 아니라니까 는 반말, 한 글자·너희는 모름', () => {

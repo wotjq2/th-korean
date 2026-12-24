@@ -66,3 +66,51 @@ test('다른 나라 쇼핑 검색어: 사전 칸 낱말은 구글로, 직접 고
   const c = await s.peek('koreanToLang')('간식', lang);
   assert.equal(c.thai, 'thức ăn giữa buổi');
 });
+
+// ---- 나라마다 똑같게(2026-12-23) ----
+test('쇼핑몰 이름표에는 어느 나라든 나라 이름이 붙는다', () => {
+  for (const [host, label] of [['shopee.co.th', '쇼피 태국'], ['shopee.vn', '쇼피 베트남'], ['shopee.com.br', '쇼피 브라질'], ['www.lazada.co.th', '라자다 태국'], ['www.lazada.sg', '라자다 싱가포르']])
+    assert.equal(load({ host }).peek('SITE').label, label);
+});
+
+// 끌어 놓은 글에 번역 단추가 뜨는가
+function drag(host, text, myLang) {
+  const s = load({ host, myLang });
+  const rect = { left: 10, top: 10, right: 90, bottom: 30, width: 80, height: 20 };
+  s.sandbox.getSelection = () => ({ toString: () => text, getRangeAt: () => ({ getBoundingClientRect: () => rect }) });
+  s.sandbox.scrollX = s.sandbox.scrollY = 0;
+  s.peek('handleSelection')();
+  return s.attached.has('lzk-seltip');
+}
+
+test('글자를 끌면 어느 나라 글자든 번역 단추가 뜬다 — 전에는 태국 글자와 로마자만', () => {
+  for (const [host, text] of [['shopee.co.th', 'หูฟังไร้สาย'], ['shopee.vn', 'Tai nghe không dây'], ['shopee.tw', '無線藍牙耳機'], ['shopee.tw', 'ワイヤレスイヤホン'],
+    ['shopee.com.my', 'سماعات لاسلكية'], ['shopee.sg', 'वायरलेस ईयरफ़ोन'], ['shopee.co.id', 'Беспроводные наушники'], ['shopee.ph', 'ឯកសារ']])
+    assert.equal(drag(host, text), true, `${host} ${text}`);
+  assert.equal(drag('shopee.tw', '無線藍牙耳機', 'ja'), true); // 한자뿐인 대만 글은 일본어 사용자의 말이 아니다
+  assert.equal(drag('shopee.tw', '무선 이어폰', 'en'), true);
+});
+
+test('가격·숫자·이미 내 말인 글을 끌면 단추를 띄우지 않는다 — 어느 나라 돈이든', () => {
+  for (const text of ['฿1,290', '฿ 99 - 199', '₫120.000', 'NT$ 1,299', 'R$ 45,90', 'Rp 12.500', '1,234', '-35%', 'A'])
+    assert.equal(drag('shopee.tw', text), false, text);
+  assert.equal(drag('shopee.tw', '무선 이어폰'), false);
+  assert.equal(drag('shopee.tw', '無線藍牙耳機', 'zh-TW'), false);
+});
+
+test('검색창을 누르면 그 나라 말 용어집을 미리 받는다 — 어느 나라든, 페이지마다 한 번', async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 5));
+  for (const [host, file] of [['shopee.vn', 'glossary-vi.txt'], ['shopee.tw', 'glossary-zh-TW.txt'], ['shopee.com.br', 'glossary-pt.txt'], ['www.lazada.sg', 'glossary-en.txt']]) {
+    const s = load({ host });
+    const got = () => s.requests.filter((u) => u.endsWith(`/${file}`)).length;
+    assert.equal(got(), 0);
+    s.peek('warmShopWords')();
+    s.peek('warmShopWords')();
+    await wait();
+    assert.equal(got(), 1, host);
+  }
+  const s = load({ host: 'shopee.vn', myLang: 'es' });
+  s.peek('warmShopWords')();
+  await wait();
+  for (const f of ['glossary-vi.txt', 'reverse-es.txt', 'glossary-es.txt']) assert.ok(s.requests.some((u) => u.endsWith(`/${f}`)), f);
+});

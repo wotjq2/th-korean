@@ -192,7 +192,7 @@ static class ScreenKorean
         string t = c.Text;
         if (c.Trusted)
         {
-            Regex my = MyLang.Script;
+            Regex my = MyLang.Unsure ? null : MyLang.Script; // 같은 글자를 쓰는 다른 언어(일본어 사용자의 중국어 창)도 묻는다 — 내 말이면 그대로 온다
             int all = Letter.Matches(t).Count, mine = my != null ? my.Matches(t).Count : 0;
             return all - mine >= 1 && mine < all - mine;
         }

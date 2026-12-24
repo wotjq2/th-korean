@@ -105,7 +105,7 @@
         Write-Host ''
         # '설치 끝!' 과 'Installation complete!' 는 둘 다 — 확장 설정 창이 이 글이 나오면 창을 닫으라고 안내한다(내 언어와 윈도우 언어가 다를 수 있다).
         Write-Host '설치 끝! · Installation complete!' -ForegroundColor Green
-        Write-Host (T2 ' - 작업 표시줄 오른쪽 아래의 초록 "태" 아이콘이 번역 도우미입니다.' ' - The green icon at the bottom right of the taskbar is the Translation Helper.')
+        Write-Host (T2 ' - 작업 표시줄 오른쪽 아래의 파란 말풍선(A文) 아이콘이 번역 도우미입니다.' ' - The blue speech-bubble icon at the bottom right of the taskbar is the Translation Helper.')
         Write-Host (T2 ' - 다른 언어로 된 프로그램 창에서 Ctrl+Alt+K = 그 자리에 내 언어로 덮기 (한 번 더 = 끄기)' ' - In any program window, Ctrl+Alt+K shows the text in your language, right where it is (press again to turn off).')
         Write-Host (T2 ' - LINE PC: 입력칸 위 막대에서 언어를 고르면 내 언어로 쓰고 Enter 한 번에 바꿔 보냄' ' - LINE for PC: choose a language on the bar above the message box, type in your language and press Enter once.')
         Write-Host (T2 ' - 새 판은 GitHub 에서 스스로 받고, 윈도우를 켜면 같이 켜집니다.' ' - It updates itself from GitHub and starts together with Windows.')

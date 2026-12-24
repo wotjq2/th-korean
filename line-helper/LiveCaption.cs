@@ -33,9 +33,15 @@ static class LiveCaption
     static bool seen;
     static readonly Regex HangulKo = new Regex("[가-힣]");
     static readonly Regex NoMatch = new Regex("(?!)");
-    // 내 언어 글자(한국어면 한글 — 예전 그대로). 로마자 언어(영어 등)는 글자로 못 가르니 늘 '아니다'(모두 옮긴다).
-    static Regex Hangul { get { return MyLang.Ko ? HangulKo : (MyLang.Script ?? NoMatch); } }
-    static readonly Regex Foreign = new Regex("[฀-๿A-Za-z぀-ヿ一-鿿]");
+    // 내 언어 글자(한국어면 한글 — 예전 그대로).
+    static Regex MyLetters { get { return MyLang.Ko ? HangulKo : (MyLang.Script ?? NoMatch); } }
+    // 이 글자가 있으면 내 말이다. 로마자 언어와 다른 언어도 같은 글자를 쓰는 언어(일본어·중국어 …)는 글자로 못 가르니 늘 '아니다' —
+    // 모두 엔진에 묻고, 그대로 온 줄뿐이면 내 말 영상으로 본다(아래 Tick).
+    static Regex Hangul { get { return MyLang.Unsure ? NoMatch : MyLetters; } }
+    static readonly Regex ForeignKo = new Regex("[฀-๿A-Za-z぀-ヿ一-鿿]");
+    static readonly Regex AnyLetter = new Regex("\\p{L}");
+    // 내 글자가 아닌 글자가 섞였나(한국어는 예전 그대로).
+    static bool HasOther(string s) { return MyLang.Ko ? ForeignKo.IsMatch(s) : AnyLetter.IsMatch(MyLetters.Replace(s, "")); }
     static readonly Regex ThaiGap = new Regex("([฀-๿])\\s+(?=[฀-๿])");
     static readonly Regex ThaiRun = new Regex("[฀-๿][฀-๿\\s]*");
     // 크롬 '실시간 번역' 이 덜 들린 말에 붙이는 괄호 설명 — '(문장이 불완전합니다).', '(아마도 … 것 같습니다)',
@@ -268,15 +274,38 @@ static class LiveCaption
     // 사용자(2026-11-02, 쇼츠·페이스북): 크롬 자막 창(검은 상자)이 댓글·영상을 가리고 한국어 영상에도 떠서 불편하다.
     // 한국어는 확장이 영상 위에 유튜브 자막처럼 띄우므로, 확장이 10분 안에 물어 왔으면 그 창을 화면 아래 밖으로
     // 옮겨 둔다. 창은 살아 있어 UI Automation 으로 계속 읽힌다(2026-11-02 시험 크롬: 옮긴 뒤 크롬이 되돌리지 않음).
-    // 크롬이 다시 화면에 놓으면 다음 Tick 에 또 치운다. 확장이 오래 안 묻거나, 도우미에서 끄거나, 도우미를 끝내면
+    // 크롬이 다시 화면에 놓으면 다음 Tick 에 또 치운다. 확장이 크롬에서 없어지거나, 도우미에서 끄거나, 도우미를 끝내면
     // 제자리로 돌려놓는다. 확장 없이 도우미만 쓰면 예전처럼 자막 창 위를 한국어로 덮는다.
+    // 확장은 '재생 중인' 영상이 있을 때만 묻는다. 그래서 유튜브를 멈춰 두면 10분 뒤에 '확장이 없다' 고 보고 창을 화면에
+    // 되돌려, 마지막 말이 적힌 검은 상자가 바탕화면에 떴다(사용자 2026-12-19·12-23. 크롬은 멈춘 영상의 자막 창을 닫지 않는다).
+    // 이제는 확장이 살아 있는지로 본다: 확장은 크롬이 켜져 있는 동안 번역 다리(ChromeLink.cs MtBridge)를 열어 둔다 —
+    // 그 통로가 있으면 물어 온 것과 같이 친다. 통로가 잠깐 끊겨도(도우미 업데이트·확장 새로 고침) 10분은 그대로 둔다.
     const int TuckMinutes = 10;
     static IntPtr bubble = IntPtr.Zero;
     static Native.RECT home;
-    static bool haveHome, stopping;
+    static bool haveHome, stopping, toldBack;
     static readonly DateTime startedAt = DateTime.Now;
+    static DateTime linkSeen = DateTime.MinValue, linkChecked = DateTime.MinValue;
 
-    static bool WantTuck() { return On && !stopping && (DateTime.Now - lastPolled).TotalMinutes < TuckMinutes; }
+    static bool WantTuck()
+    {
+        if (!On || stopping) return false;
+        if ((DateTime.Now - linkChecked).TotalSeconds >= 3)
+        {
+            linkChecked = DateTime.Now;
+            if (PipeThere(MtBridge.PipeName)) linkSeen = DateTime.Now;
+        }
+        DateTime last = lastPolled > linkSeen ? lastPolled : linkSeen;
+        return (DateTime.Now - last).TotalMinutes < TuckMinutes;
+    }
+
+    // 그 이름의 통로가 이 PC 에 있나 — 붙지 않고 묻기만 한다(File.Exists 는 통로에 한 번 붙었다 끊는다).
+    // 있는데 모두 쓰는 중이면 121(ERROR_SEM_TIMEOUT)로 온다.
+    static bool PipeThere(string name)
+    {
+        return WaitNamedPipe(@"\\.\pipe\" + name, 1) || Marshal.GetLastWin32Error() == 121;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WaitNamedPipe(string name, uint ms);
 
     static bool OnScreen(Native.RECT r)
     {
@@ -291,6 +320,7 @@ static class LiveCaption
         if (bubble == IntPtr.Zero || !Native.GetWindowRect(bubble, out r) || !OnScreen(r)) return;
         home = r;
         haveHome = true;
+        toldBack = false;
         Native.SetWindowPos(bubble, IntPtr.Zero, r.Left, SystemInformation.VirtualScreen.Bottom + 200, 0, 0,
             Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
@@ -308,6 +338,9 @@ static class LiveCaption
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             to = new Point(wa.Left + (wa.Width - (r.Right - r.Left)) / 2, wa.Bottom - (r.Bottom - r.Top) - 40);
         }
+        // 다음에 '상자가 떴다' 는 말이 나오면 언제 왜 돌려놓았는지 알 수 있게(한 번만).
+        if (!toldBack) Log.Write("실시간 자막: 크롬 자막 창을 화면에 돌려놓음 — " + (stopping ? "도우미를 끝냄" : !On ? "트레이에서 끔" : "확장이 " + TuckMinutes + "분 넘게 없음"));
+        toldBack = true;
         Native.SetWindowPos(bubble, IntPtr.Zero, to.X, to.Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
 
@@ -354,7 +387,7 @@ static class LiveCaption
         // 외국어 영상도 한국어로 와서 가려낼 수 없다.
         if (!ccTr && Hangul.IsMatch(all)) { koreanAt = DateTime.Now; Publish(""); Hide(); return 350; }
         // 크롬 '자막 번역' 으로 모두 한국어면 옮길 것 없이 그대로 내준다.
-        bool allKorean = Hangul.IsMatch(all) && !Foreign.IsMatch(all);
+        bool allKorean = Hangul.IsMatch(all) && !HasOther(all);
         for (int i = 0; i < lines.Count && !allKorean; i++)
         {
             string line = lines[i];
@@ -364,7 +397,7 @@ static class LiveCaption
             // 말이 돌아와 '번역 결과가 비어 있습니다' 로 실패했다.
             if (Hangul.IsMatch(line))
             {
-                string kept = Regex.Replace(ThaiRun.Replace(line, " "), "\\s{2,}", " ").Trim();
+                string kept = MyLang.Code == "th" ? line.Trim() : Regex.Replace(ThaiRun.Replace(line, " "), "\\s{2,}", " ").Trim();
                 lock (lk) done[line] = kept;
                 continue;
             }
@@ -375,6 +408,21 @@ static class LiveCaption
                 if ((DateTime.Now - tailSince).TotalMilliseconds < 700) continue;
             }
             Ask(line);
+        }
+        // 옮겨도 그대로인 줄뿐이면 내 말 영상이다 — 글자로 못 가리는 언어(영어 사용자의 영어 영상, 일본어 사용자의 일본어 영상)에서도
+        // 한국어 영상처럼 띄우지 않는다. 다른 말이 한 줄이라도 옮겨지면 다시 나온다.
+        if (!ccTr && !allKorean && MyLang.Unsure)
+        {
+            int told = 0, same = 0;
+            lock (lk)
+                foreach (string line in lines)
+                {
+                    string k;
+                    if (!done.TryGetValue(line, out k) || k.Length == 0) continue;
+                    told++;
+                    if (App.SameText(k, line)) same++;
+                }
+            if (told > 0 && same == told) { koreanAt = DateTime.Now; Publish(""); Hide(); return 350; }
         }
         // 크롬은 자막 창 너비에서 줄을 바꿔 한국어 낱말이 두 줄로 갈린다(2026-11-02 사용자 크롬: '오토 / 바이', '설 / 치가').
         // 그대로 이어 붙이면 영상 위에 '오토 바이' 로 나오니, 낱말 가운데서 갈린 한국어 줄은 앞 줄에 바로 붙인다.
@@ -387,7 +435,7 @@ static class LiveCaption
                 if (!allKorean && (!done.TryGetValue(lines[i], out k) || k.Length == 0)) continue;
                 k = k.Trim();
                 if (k.Length == 0) continue;
-                if (glued[i] && ko.Count > 0 && Hangul.IsMatch(lines[i]) && Hangul.IsMatch(lines[i - 1])) ko[ko.Count - 1] += k;
+                if (glued[i] && ko.Count > 0 && MyLetters.IsMatch(lines[i]) && MyLetters.IsMatch(lines[i - 1])) ko[ko.Count - 1] += k;
                 else ko.Add(k);
             }
         }

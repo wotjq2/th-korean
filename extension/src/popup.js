@@ -38,11 +38,21 @@ const myLangReady = chrome.storage.local.get('gm:myLang').then((v) => {
   document.documentElement.lang = MY;
   document.documentElement.dir = /^(ar|he|ur)$/.test(MY) ? 'rtl' : 'ltr'; // 오른쪽에서 왼쪽으로 쓰는 언어(1.39.2)
   const sel = $('#lang');
-  for (const code of MY_LANGS) {
+  // 차례 = 지금 내 언어로 쓴 이름의 가나다·ABC 순. 어느 언어도 앞세우지 않는다(사용자 2026-12-23: 30개 언어는 모두 평등 —
+  // 전에는 한국어·태국어·영어가 맨 앞이었다).
+  const named = MY_LANGS.map((code) => ({
+    code,
+    own: OWN_NAME[code] || langNameIn(code, code), // 그 언어로 쓴 이름(한국어, English, ไทย …)
+    here: langNameIn(code, MY), // 지금 내 언어로 쓴 이름
+  }));
+  try {
+    named.sort((a, b) => a.here.localeCompare(b.here, MY));
+  } catch {
+    named.sort((a, b) => a.here.localeCompare(b.here));
+  }
+  for (const { code, own, here } of named) {
     const o = document.createElement('option');
     o.value = code;
-    const own = OWN_NAME[code] || langNameIn(code, code); // 그 언어로 쓴 이름(한국어, English, ไทย …)
-    const here = langNameIn(code, MY); // 지금 내 언어로 쓴 이름
     o.textContent = own === here || code === MY ? own : `${own} — ${here}`;
     sel.appendChild(o);
   }

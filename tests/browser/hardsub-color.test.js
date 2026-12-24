@@ -88,7 +88,7 @@ describe('화면 자막 색: 흰·노랑·호박색 (진짜 크롬으로 그리�
   });
   after(async () => {
     if (chrome) await chrome.close();
-    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); // 크롬이 프로필을 늦게 놓는다
   });
 
   test('흰·노랑·호박색 자막을 모두 찾는다(4개 언어 × 3 모양)', { timeout: 120000 }, async () => {

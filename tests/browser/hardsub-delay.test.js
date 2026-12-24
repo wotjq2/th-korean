@@ -328,7 +328,7 @@ describe('글로 읽히지 않는 흔들리는 무늬', () => {
   });
   after(async () => {
     if (S) await S.close();
-    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); // 크롬이 프로필을 늦게 놓는다
   });
 
   test('글자 읽기를 드문드문만 부른다', T, async () => {
@@ -430,7 +430,7 @@ describe('늦추기 없이 볼 때도 번역을 기다리는 동안 다음 줄�
       S.fake.opts.mtDelay = 0;
       await S.close();
     }
-    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); // 크롬이 프로필을 늦게 놓는다
   });
 
   test('느린 줄 뒤의 줄들이 제때 뜨고, 늦게 온 번역이 덮지 않는다', T, async () => {
@@ -489,7 +489,7 @@ for (const mode of ['reject', 'black']) {
     });
     after(async () => {
       if (S) await S.close();
-      if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+      if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); // 크롬이 프로필을 늦게 놓는다
     });
 
     test('늦추기를 켰다가 몇 초 안에 거두고, 다시 켜지 않는다', T, async () => {

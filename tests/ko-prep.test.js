@@ -106,7 +106,7 @@ test('config.json: 초성체·요즘 말·귀여운 말끝 (2026-11-26, 구글 e
   // 생활 말 — 방콕(집에만 있기)은 동사 꼴만, 도시 방콕은 그대로
   assert.equal(p('주말엔 방콕할래'), '주말엔 집에만 있을래'); // 'I want to go to Bangkok this weekend'
   assert.equal(p('주말에 방콕했어'), '주말에 집에만 있었어');
-  assert.equal(p('해장하러 가자'), '숙취 해소하러 가자'); // 'Let's go hang out'
+  assert.equal(p('해장하러 가자'), '숙취를 풀러 가자'); // 'Let's go hang out'
   assert.equal(p('지름신이 왔어'), '사고 싶은 마음을 못 참겠어'); // 'A fool has come'
   assert.equal(p('오후 반차야'), '오후 반나절 휴가야'); // 'It's half afternoon'
   for (const s of ['다음 주에 방콕 가', '방콕 가자', '방콕에서 만나', '방콕 중이야', '해장국 먹자', '짤렸어']) assert.equal(p(s), s, s);
@@ -133,7 +133,7 @@ test('config.json: 초성체·요즘 말·귀여운 말끝 (2026-11-26, 구글 e
   for (const s of ['집에 잘 들어갔어요?', '공이 잘 들어갔어', '집에 있다가 나갔어', '토크해', '껌 씹었어']) assert.equal(p(s), s, s);
   // 가족 호칭·직장·학교·돈
   assert.equal(p('사장님 여기 계산이요'), '사장님 여기 결제할게요'); // 'Boss, here is the calculation'
-  assert.equal(p('도련님 오셨어요'), '남편의 남동생이 오셨어요'); // 'Master, you have come'
+  assert.equal(p('도련님 오셨어요'), '도련님 오셨어요'); // 자막의 도련님은 거의 '도령·젊은 주인' — 시동생으로 바꾸지 않는다(2026-12-23)
   assert.equal(p('엠티 가'), '대학교 단체 여행 가'); // 'Empty Street'
   assert.equal(p('대학 동기야'), '대학교 같은 학년 친구야'); // 일본어 '動機'
   assert.equal(p('한 장만 빌려줘'), '만 원만 빌려줘'); // 'lend me one copy'
@@ -159,20 +159,20 @@ test('config.json: 초성체·요즘 말·귀여운 말끝 (2026-11-26, 구글 e
   // 속담·느낌 말
   assert.equal(p('꿩 먹고 알 먹고'), '일석이조'); // 'Eat pheasant and eat eggs'
   assert.equal(p('그건 하늘의 별 따기야'), '그건 정말 어려운 일이야'); // 'picking stars in the sky'
-  assert.equal(p('빛 좋은 개살구네'), '겉만 좋고 실속이 없네'); // 일본어 '光の良い犬肉'
+  assert.equal(p('빛 좋은 개살구네'), '겉만 좋고 실속 없는 거네'); // 일본어 '光の良い犬肉'
   assert.equal(p('코끝이 찡해'), '감동해서 눈물이 날 것 같아'); // 'The tip of my nose stings'
   assert.equal(p('짠하게 건배'), '짠하게 건배');
   // 사자성어·몸 관용구 3
-  assert.equal(p('자업자득이지'), '자기가 한 일의 결과야'); // 'It's a blessing to be self-employed'
-  assert.equal(p('유유상종이네'), '비슷한 사람끼리 모이네'); // 'It's a species of oil.'
+  assert.equal(p('자업자득이지'), '자기가 한 일의 결과이지'); // 'It's a blessing to be self-employed'
+  assert.equal(p('유유상종이네'), '비슷한 사람끼리 모이는 거네'); // 'It's a species of oil.'
   assert.equal(p('적반하장도 유분수지'), '잘못한 사람이 오히려 화를 내네'); // 'It's a red flag.'
   assert.equal(p('그 애가 눈에 밟혀'), '그 애가 자꾸 생각나고 걱정돼'); // 'That kid caught my eye'
-  assert.equal(p('고진감래야'), '고생 끝에 좋은 날이 와'); // 'Gojingamraeya'
+  assert.equal(p('고진감래야'), '고생 끝에 좋은 날이 오는 거야'); // 'Gojingamraeya'
   assert.equal(p('일취월장했네'), '실력이 정말 빨리 늘었네'); // 'I bought a day and a month.'
   assert.equal(p('전화위복이 됐어'), '나쁜 일이 오히려 좋은 일이 됐어'); // 'The phone call was a blessing in disguise.'
   // 연애·직장·돈 속어
   assert.equal(p('나 어제 차였어'), '나 어제 이별 통보를 받았어'); // 일본어 '車でした'
-  assert.equal(p('걔 어장관리 하는 거야'), '걔 여러 사람한테 여지만 주고 사귀지는 않는 거야'); // 'He's managing the fishery.'
+  assert.equal(p('걔 어장관리 하는 거야'), '걔 여러 사람한테 관심 있는 척하는 거야'); // 'He's managing the fishery.'
   assert.equal(p('월급 루팡이네'), '일은 안 하고 월급만 받는 사람이네'); // 'Salary is Lupine'
   for (const s of ['공에 차였어', '기차였어', '자동차였어']) assert.equal(p(s), s, s);
   // 한국 음식 — 뜻이 틀리던 것만(순대 = 베트남어 '아이스크림'·태국어 '선데이')
@@ -233,12 +233,12 @@ test('config.json: 초성체·요즘 말·귀여운 말끝 (2026-11-26, 구글 e
     '야자 있어요?', // 코코넛 — 'self-study at school at night'
     '장례식 조의금 얼마 해?',
   ]) assert.equal(p(s), s, s);
-  assert.equal(p('이름은 메리예요'), '제 이름은 메리예요');
+  assert.equal(p('이름은 메리예요'), '이름은 메리예요'); // 실제 자막에서는 거의 '그 사람 이름은' — '제' 를 붙이지 않는다(2026-12-23)
   assert.equal(p('잘 먹었습니다'), '맛있게 잘 먹었습니다 감사합니다');
   assert.equal(p('잘 먹었습니다. 감사합니다'), '맛있게 잘 먹었습니다. 감사합니다');
   assert.equal(p('그냥 그래'), '그냥 보통이야');
   assert.equal(p('오늘 알바야'), '오늘 아르바이트야');
-  assert.equal(p('관리실에 말했어'), '건물 관리 사무실에 말했어');
+  assert.equal(p('관리실에 말했어'), '관리 사무소에 말했어');
   assert.equal(p('세븐에서 만나'), '세븐일레븐에서 만나');
   assert.equal(p('이 게임 고인물들 너무 많아'), '이 게임 경력이 오래된 숙련자들 너무 많아'); // 일본어 '古いコリアンダー'(고수 = 풀)
   assert.equal(p('결혼식에 축의금 얼마 내?'), '결혼식 축하금 얼마 내?'); // 예전 '결혼식에 결혼식 축하금'

@@ -102,9 +102,11 @@ test('토막 난 자막인지 안다 — 사람이 만든 자막은 아니다', 
 test('토막 난 자막 대신 쓸 자막: 원래 말소리의 언어부터, 내 언어·자동 자막은 빼고', () => {
   const list = load({ myLang: 'ko' }).peek('ytInstead');
   const tracks = ['nl', 'de', 'en', 'ja', 'zh', 'zh-Hant', 'fr', 'ko', 'en:asr'];
-  same(list(tracks, 'zh'), ['zh', 'zh-Hant', 'ja', 'en']);
-  same(list(tracks, 'fr'), ['fr', 'zh', 'zh-Hant', 'ja']);
-  same(list(tracks, ''), ['zh', 'zh-Hant', 'ja', 'en']);
+  same(list(tracks, 'zh'), ['zh', 'zh-Hant', 'en', 'nl']);
+  same(list(tracks, 'fr'), ['fr', 'en', 'nl', 'de']);
+  same(list(tracks, ''), ['en', 'nl', 'de', 'ja']); // 자동 자막(en:asr)이 말소리
+  same(list(['en', 'ja', 'zh', 'es', 'es:asr', 'ko'], ''), ['es', 'en', 'ja', 'zh']);
+  same(list(['zh', 'vi', 'ar'], ''), ['zh', 'vi', 'ar']); // 모르면 유튜브가 준 차례
   same(list(null, ''), []);
 });
 

@@ -14,8 +14,24 @@ function fakeMt(url) {
   return JSON.stringify([[[q.split('\n').map((l) => l + '?API').join('\n'), q]]]);
 }
 
+// ENGINE_TABLE = { "원문": { "lang": "zh-CN", "ja": "번역", … } } 이면 그 답(진짜 구글처럼 sl=auto 면 알아본 언어를 함께, 이미 그 언어인 글은 그대로).
+const TABLE = process.env.ENGINE_TABLE ? JSON.parse(process.env.ENGINE_TABLE) : null;
+const asked = [];
+function tableMt(url) {
+  const p = new URL(url).searchParams, to = p.get('tl'), auto = p.get('sl') === 'auto';
+  const one = (q) => { asked.push(q); const r = TABLE[q] || {}; return [r[to] || q, r.lang || 'en']; };
+  if (url.includes('translate_a/t')) return JSON.stringify(p.getAll('q').map((q) => { const [t, l] = one(q); return auto ? [t, l] : t; }));
+  const lines = (p.get('q') || '').split('\n').map(one);
+  return JSON.stringify([[[lines.map((x) => x[0]).join('\n'), p.get('q')]], null, lines[0][1]]);
+}
+
 globalThis.fetch = async (url) => {
   const u = String(url);
+  if (TABLE && u.includes('translate.googleapis.com')) {
+    const body = tableMt(u);
+    if (process.env.ENGINE_ASKED) require('fs').writeFileSync(process.env.ENGINE_ASKED, JSON.stringify(asked));
+    return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+  }
   if (u.includes('translate.googleapis.com')) {
     if (process.env.ENGINE_MT === 'ok') return new Response(fakeMt(u), { status: 200, headers: { 'content-type': 'application/json' } });
     return new Response('<html><body>Sorry... your computer may be sending automated queries.</body></html>', {

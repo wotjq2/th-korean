@@ -96,3 +96,47 @@ test('페이지 글: AI 답의 줄 수가 틀리면 무료 번역으로', async 
   const out = await s.peek('translateToKorean')(['ส่งฟรี', 'ขายดี']);
   assert.ok([...out].every((t) => t && !t.includes('하나뿐')), JSON.stringify(out));
 });
+
+// ---- 30개 언어 평등(2026-12-23): 지시문이 '한국어 → 태국어' 로 박혀 있어, 다른 나라 쇼핑몰과 한국어가 아닌 사용자는 AI 를 골라도
+// 아무 일이 없었다. 이제 내 언어와 그 쇼핑몰의 말로 지시문을 만든다.
+const sysOf = (s, i = 0) => JSON.parse(aiCalls(s)[i].data).messages[0].content;
+const ai = (o) => load({ store: { searchEngineMigrated190: true, searchEngine: 'ai', pageEngine: 'ai', aiProvider: 'groq', groqKey: 'gsk_test' }, ...o });
+
+test('다른 나라 쇼핑몰의 검색어도 AI 로 — 베트남·대만·브라질 쇼피(한국어 사용자)', async () => {
+  for (const [host, name] of [['shopee.vn', '베트남어'], ['shopee.tw', '중국어(번체·대만)'], ['shopee.com.br', '포르투갈어'], ['shopee.co.id', '인도네시아어'], ['shopee.sg', '영어']]) {
+    const s = ai({ host, http: fakeAI({ reply: () => 'AI말' }) });
+    const r = await s.peek('translateShopQuery')('고양이 사료');
+    assert.deepEqual([r.thai, r.via], ['AI말', 'Groq'], host);
+    assert.ok(sysOf(s).includes(`한국어에서 ${name}로`), `${host}: ${sysOf(s).slice(0, 80)}`);
+    assert.ok(!sysOf(s).includes('태국'), host);
+  }
+});
+
+test('한국어가 아닌 사용자의 검색어도 AI 로 — 영어·일본어·아랍어 사용자, 태국·베트남 쇼핑몰', async () => {
+  for (const [myLang, me] of [['en', '영어'], ['ja', '일본어'], ['ar', '아랍어'], ['zh-CN', '중국어(간체)']]) {
+    for (const [host, to] of [['www.lazada.co.th', '태국어'], ['shopee.vn', '베트남어']]) {
+      const s = ai({ myLang, host, http: fakeAI({ reply: () => 'AI말' }) });
+      const r = await s.peek('translateShopQuery')('cat food');
+      assert.deepEqual([r.thai, r.via], ['AI말', 'Groq'], `${myLang} ${host}`);
+      assert.ok(sysOf(s).includes(`${me}에서 ${to}로`), `${myLang} ${host}: ${sysOf(s).slice(0, 80)}`);
+    }
+  }
+});
+
+test('페이지 글·끌어 옮기기도 내 언어로 AI 에게 — 독일어·힌디어 사용자', async () => {
+  for (const [myLang, me] of [['de', '독일어'], ['hi', '힌디어']]) {
+    const s = ai({ myLang, host: 'shopee.vn', http: fakeAI({ reply: (b) => (/JSON/.test(b.messages[0].content) ? JSON.stringify({ out: JSON.parse(b.messages[1].content).in.map((t) => `${myLang}:${t}`) }) : `${myLang}!`) }) });
+    assert.deepEqual([...(await s.peek('translateToKorean')(['Miễn phí vận chuyển']))], [`${myLang}:Miễn phí vận chuyển`]);
+    assert.ok(sysOf(s).includes(`${me}로 옮깁니다`), sysOf(s).slice(0, 80));
+    const one = await s.peek('translateSelection')('Áo thun nam');
+    assert.deepEqual([one.ko, one.via], [`${myLang}!`, 'Groq']);
+    assert.ok(sysOf(s, 1).includes(`${me}로 옮깁니다`), sysOf(s, 1).slice(0, 80));
+  }
+});
+
+test("'표시 고정' 은 어느 내 언어에서나 쓴다 — 한국어로 적어 둔 옛 값만 뺀다", async () => {
+  const s = load({ myLang: 'en', host: 'www.lazada.co.th', store: { pageGlossary: { Quiescent: 'Quiescent', ส่งฟรี: 'Free shipping', ขายดี: '인기' } } });
+  const out = await s.peek('translateToKorean')(['Quiescent', 'ส่งฟรี', 'ขายดี']);
+  assert.deepEqual([...out].slice(0, 2), ['Quiescent', 'Free shipping']);
+  assert.notEqual(out[2], '인기');
+});

@@ -333,7 +333,7 @@ static class MyLang
             case "bn": return new Regex("[ঀ-৿]");
             case "te": return new Regex("[ఀ-౿]");
             case "ta": return new Regex("[஀-௿]");
-            case "ru": case "uk": return new Regex("[Ѐ-ӿ]");
+            case "ru": case "uk": case "mn": return new Regex("[Ѐ-ӿ]");
             case "km": return new Regex("[ក-៿]");
             case "lo": return new Regex("[຀-໿]");
             case "my": return new Regex("[က-႟]");
@@ -351,6 +351,11 @@ static class MyLang
             return script;
         }
     }
+    // 글자만으로는 내 말인지 모르는 언어 — 로마자 언어와, 다른 언어도 같은 글자를 쓰는 언어(일본어·중국어의 한자, 아랍어·우르두어,
+    // 힌디어·마라티어, 러시아어·몽골어). 엔진에 물어 그대로 오면 내 말로 본다. 2026-12-24 전에는 글자가 같으면 내 말로 보아, 일본어
+    // 사용자에게 온 중국어·우르두어 사용자에게 온 아랍어를 옮기지 않았다.
+    static readonly Regex SharedCode = new Regex("^(ja|zh|yue|ar|ur|hi|mr|ru|mn)(-|$)");
+    public static bool Unsure { get { return Script == null || SharedCode.IsMatch(Code); } }
     // 글자 수를 셀 때(로마자 언어면 로마자).
     public static Regex CountScript { get { return Script ?? LatinRe; } }
     // 입력칸 글이 내 말인가(바꿔 보낼지). 한국어면 예전처럼 한글이 있으면.
@@ -359,8 +364,9 @@ static class MyLang
         if (string.IsNullOrEmpty(text)) return false;
         if (Ko) return HangulRe.IsMatch(text);
         string tg = (target ?? "").Split('-')[0];
-        if (tg == Code.Split('-')[0]) return false;
         Regex s = Script;
+        // 간체 ↔ 번체는 바꾼다(중국 사람이 대만 사람에게)
+        if (tg == Code.Split('-')[0]) return tg == "zh" && Regex.IsMatch(target, "-(TW|HK)$", RegexOptions.IgnoreCase) != (Code == "zh-TW") && s.IsMatch(text);
         if (s != null) return s.IsMatch(text);
         Regex t = ScriptOf(tg);
         return LetterRe.IsMatch(text) && !(t != null && t.IsMatch(text));
@@ -611,14 +617,19 @@ class LangBar : FloatForm
     static readonly string[][] BaseLangs = RemoteConfig.Languages();
     static string[][] myLangs;
     static string myLangsFor;
-    // 막대에 보일 목록. 내 언어가 한국어가 아니면 맨 앞에 한국어(KO)를 넣고 내 언어 자신은 뺀다(웹의 myTypeLangs 와 같다 —
-    // 사용자 2026-11-05: 다른 언어로 바꾸면 언어 목록에 한국이 없다).
+    // 막대에 보일 목록. 내 언어가 한국어가 아니면 한국어(KO)를 넣고 내 언어 자신은 뺀다(웹의 myTypeLangs 와 같다 —
+    // 사용자 2026-11-05: 다른 언어로 바꾸면 언어 목록에 한국이 없다). 차례는 칸 글자의 가나다·ABC 순(웹의 langsInOrder 와 같다) —
+    // 어느 언어도 앞세우지 않는다(사용자 2026-12-23: 30개 언어는 모두 평등).
     public static string[][] Langs
     {
         get
         {
             string c = MyLang.Code;
-            if (c == "ko") return BaseLangs;
+            if (myLangsFor != c && c == "ko")
+            {
+                myLangs = InOrder(BaseLangs, l => l[1]);
+                myLangsFor = c;
+            }
             if (myLangsFor != c)
             {
                 // 내 언어 자신만 뺀다. 중국어 간체(zh)·번체(zh-TW)는 서로 남긴다 — 전에는 앞 두 글자(zh)로도 빼서 번체
@@ -627,11 +638,21 @@ class LangBar : FloatForm
                 bool exact = Array.Exists(BaseLangs, x => x[0] == c);
                 List<string[]> l = new List<string[]> { new[] { "ko", "한", "한국어" } };
                 foreach (string[] x in BaseLangs) if (x[0] != c && !(x[0] == c2 && !exact)) l.Add(x);
-                myLangs = l.ToArray();
+                myLangs = InOrder(l, Label);
                 myLangsFor = c;
             }
             return myLangs;
         }
+    }
+    // 보이는 글자의 가나다·ABC 순으로(내 언어의 차례대로).
+    public static string[][] InOrder(IEnumerable<string[]> list, Func<string[], string> shown)
+    {
+        System.Globalization.CultureInfo by;
+        try { by = new System.Globalization.CultureInfo(MyLang.Code); }
+        catch (System.Globalization.CultureNotFoundException) { by = System.Globalization.CultureInfo.InvariantCulture; }
+        List<string[]> l = new List<string[]>(list);
+        l.Sort((a, b) => string.Compare(shown(a), shown(b), by, System.Globalization.CompareOptions.None));
+        return l.ToArray();
     }
     const int CellW = 26, CellH = 22, Gap = 5, BothW = 34;
     // 한 줄에 이만큼까지, 넘치면 줄을 더한다. 2026-11-03 사용자가 쓰는 사람이 많은 언어 20개를 넣어 22개가 됐다 —
@@ -1504,7 +1525,8 @@ static class App
                 if (k == "bothdefault") bothSet = true;
                 if (k == "korean") ShowKorean = v != "0";
                 if (k == "livecaption") LiveCaption.On = v != "0";
-                if (k == "screenlang" && (v == "auto" || v == "th" || v == "latin" || v.StartsWith("win:") || System.Text.RegularExpressions.Regex.IsMatch(v, "^tess:[a-z]{2,3}(-[A-Z]{2})?$"))) ScreenKorean.Lang = v;
+                if (k == "screenlang" && v == "th") v = "tess:th"; // 예전 판의 '태국어' 칸 = 지금의 '이 언어로 먼저 읽기 › 태국어'
+                if (k == "screenlang" && (v == "auto" || v == "latin" || v.StartsWith("win:") || System.Text.RegularExpressions.Regex.IsMatch(v, "^tess:[a-z]{2,3}(-[A-Z]{2})?$"))) ScreenKorean.Lang = v;
             }
         }
         catch { }
@@ -1576,18 +1598,40 @@ static class App
         RefreshTray();
     }
 
+    // 크롬 확장과 같은 아이콘(extension/icons/icon16.png · icon32.png 그대로). 2026-12-23 전에는 초록 동그라미에 '태'(태국어)였다 —
+    // 30개 언어는 모두 평등하다(사용자). 그림을 바꾸면 여기도: tests/helper-ui.test.js 가 두 그림이 같은지 본다.
     static Icon MakeIcon()
     {
-        Bitmap b = new Bitmap(32, 32);
-        using (Graphics g = Graphics.FromImage(b))
-        {
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(6, 199, 85))) g.FillEllipse(br, 0, 0, 31, 31);
-            using (Font f = new Font("Malgun Gothic", 13f, FontStyle.Bold))
-                TextRenderer.DrawText(g, "태", f, new Rectangle(0, 0, 32, 32), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-        return Icon.FromHandle(b.GetHicon());
+        byte[] png = Convert.FromBase64String(SystemInformation.SmallIconSize.Width <= 16 ? Icon16 : Icon32);
+        using (MemoryStream m = new MemoryStream(png))
+        using (Bitmap b = new Bitmap(m))
+            return Icon.FromHandle(b.GetHicon());
     }
+    const string Icon16 = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAC0UlEQVR42o2TS2hddRDGf///+Z/cR9JE26gYhdTHImJNNlpTC4LoQizddCWYpC2u3KkL24pSG0TsQjfiUvoI0kXBx0KorXYVUYNJRW"
+        + "lENCXRUoPJLTc33nPOPffMjIvbxAcIzmaGYeb74Jv5HMDOl69PlMrVo1maDrbz3JuqM1VMFRPFVDq1igXvNA5hqZU2j10+8cBp9/Ara2MhLk01k5zukLG16jrD1gFgA+hGr1bPWWs6qiVP3mqOB48e"
+        + "byY5u+8RObJva3RLnwfAOwCwTkJUcThW6gWTp67KxUtJVAl23D10uGaxFz4+tI3+Xs//ieuNgsef/540E3zeLujvcdzc4zDrMGZ5h1fMKFRZzzNenD5LvZVSqNLb47ntppi8VRBQRQUKgVIMX//Y5s"
+        + "Dbdc5P9uO21Hjm3CnEhN/Tdb5cXsBhvPvoODEeUcFviLMRF7/N2X1fiQ++Srijuo03d+2jnqfMPf0qadHmyINPMdw/QJJnOLUbAKJ0BUcjMT6dbVHugk9mckRg1+13sX/oEYZPHuLJwR3s3T6Cw2Nm"
+        + "YNoBKERxDs7Ptbh3ILD/iQp93Y7p+YyPFr/hwtJlynGJmeUrnPzhCxp5ijdDRQgmQnAOUeOxkS727CxR6XKceKGPRt7ipZlLjA2NMjE0ytmfZ/lwYZY9gyMEByqCG35uwaqxce6N7fR1RwAUYoTI/e"
+        + "cZk1QZPTDN+h85PnilttZmcmqZWqOgXfx72TbfSTFWGy0OvzPPai0j9kaQQtlShvcvrFKJjdefvZP5xYS3zlylVs+JnKF/e+fllZRff0uolqAohKAi13wUD1TiTIbvrkRnPlvhtfeWaCZtgu8I9Zcn"
+        + "hOCgu+xE1UcmxTW34+B3Yy4qTzktuLVX+OmXhFIMsTekELB/ulJFMIswA5Fs3AHcPzE3gSsdzbJ0sByJF1GnorBpY920sykK0ZK102OLn+89/ScV07r64wsKxgAAAABJRU5ErkJggg==";
+    const string Icon32 = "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";
 
     public static void RefreshTray()
     {
@@ -1600,7 +1644,7 @@ static class App
         off.Checked = Lang == "";
         off.Click += delegate { SetLang(""); };
         langs.DropDownItems.Add(off);
-        foreach (string[] l in LangBar.Langs)
+        foreach (string[] l in LangBar.InOrder(LangBar.Langs, x => MyLang.T(x[2])))
         {
             string id = l[0];
             ToolStripMenuItem it = new ToolStripMenuItem(MyLang.T(l[2]));
@@ -1621,7 +1665,7 @@ static class App
         recv.Checked = Receive;
         recv.Click += delegate { Receive = !Receive; SaveSettings(); RefreshTray(); };
         menu.Items.Add(recv);
-        ToolStripMenuItem screen = new ToolStripMenuItem(MyLang.T(MyLang.Ko ? "화면 번역: 앞 창 영어를 한국어로 덮기" : "화면 번역: 앞 창 글을 번역으로 덮기") + " (" + ScreenKorean.HotkeyName + ")");
+        ToolStripMenuItem screen = new ToolStripMenuItem(MyLang.T(MyLang.Ko ? "화면 번역: 앞 창 외국어를 한국어로 덮기" : "화면 번역: 앞 창 글을 번역으로 덮기") + " (" + ScreenKorean.HotkeyName + ")");
         screen.Checked = ScreenKorean.On;
         screen.Click += delegate
         {
@@ -1629,10 +1673,11 @@ static class App
             else Show("화면 번역", "바꿀 프로그램 창을 앞에 두고 " + ScreenKorean.HotkeyName + " 를 누르세요", false, 6000);
         };
         menu.Items.Add(screen);
-        // 화면 번역이 읽을 글자 — 기본은 알아서(영어·로마자·태국어 + 이 PC 에 깔린 윈도우 인식 언어), 손으로 고를 수도 있다.
+        // 화면 번역이 읽을 글자 — 기본은 알아서(30개 언어 글자 + 이 PC 에 깔린 윈도우 인식 언어), 손으로 고를 수도 있다.
+        // 언어를 고르는 곳은 아래 '이 언어로 먼저 읽기' 하나뿐이다(2026-12-23 전에는 태국어만 따로 한 칸 더 있었다).
         // 아래쪽은 이 PC 의 윈도우 글자 인식 언어(일본어·중국어 …) — 고르면 그 인식기 하나로만 읽는다(방법 A, 2026-11-05).
         ToolStripMenuItem slang = new ToolStripMenuItem(MyLang.T("화면 번역 글자"));
-        List<string[]> choices = new List<string[]> { new[] { "auto", MyLang.T("자동 (30개 언어 글자를 알아봄 + 이 PC 에 깔린 언어)") }, new[] { "th", MyLang.T("태국어") }, new[] { "latin", MyLang.T("영어·로마자만") } };
+        List<string[]> choices = new List<string[]> { new[] { "auto", MyLang.T("자동 (30개 언어 글자를 알아봄 + 이 PC 에 깔린 언어)") }, new[] { "latin", MyLang.T("로마자로 쓴 글만") } };
         foreach (string tag in ScreenKorean.WindowsLangs())
             choices.Add(new[] { "win:" + tag, ScreenKorean.LangLabel(tag) + " — " + MyLang.T("윈도우 글자 인식") });
         foreach (string[] l in choices)
@@ -1646,7 +1691,7 @@ static class App
         // 번역 도우미에 든 글자 인식기(Tesseract)로 그 언어를 먼저 읽기 — 30개 언어 모두(2026-11-19). 자동도 키릴·아랍·인도 글자·
         // 크메르·미얀마 … 를 알아보지만, 라오어처럼 태국어와 닮은 글자는 여기서 고르는 쪽이 정확하다.
         ToolStripMenuItem tess = new ToolStripMenuItem(MyLang.T("이 언어로 먼저 읽기 (번역 도우미의 글자 인식기)"));
-        foreach (string[] l in RemoteConfig.Languages())
+        foreach (string[] l in LangBar.InOrder(RemoteConfig.Languages(), x => MyLang.T(x[2])))
         {
             string code = l[0] == "zh" ? "zh-CN" : l[0];
             if (code == MyLang.Code || l[0] == MyLang.Code) continue; // 내 언어는 읽을 일이 없다
@@ -1659,7 +1704,7 @@ static class App
         }
         slang.DropDownItems.Add(new ToolStripSeparator());
         slang.DropDownItems.Add(tess);
-        // 다른 언어(태국어·베트남어 빼고 35개)는 윈도우 설정에서 언어를 더하면 생긴다.
+        // 다른 언어는 윈도우 설정에서 언어를 더하면 생긴다(윈도우에 글자 인식이 있는 35개).
         ToolStripMenuItem addLang = new ToolStripMenuItem(MyLang.T("다른 언어 더하기 (윈도우 설정)"));
         addLang.Click += delegate { try { Process.Start("ms-settings:regionlanguage"); } catch { } };
         slang.DropDownItems.Add(new ToolStripSeparator());
@@ -1909,7 +1954,7 @@ static class App
         if (string.IsNullOrEmpty(text)) return false;
         string s = NotWords.Replace(text, "");
         int all = Letter.Matches(s).Count;
-        Regex my = MyLang.Script;
+        Regex my = MyLang.Unsure ? null : MyLang.Script; // 글자로 모르는 언어는 엔진에 물어 보고 그대로 오면 내 말
         int mine = my != null ? my.Matches(s).Count : 0;
         if (Thai.Matches(s).Count >= 2 && MyLang.Code != "th") return !HasKorean(s); // 태국어는 예전 그대로
         return all - mine >= 2 && mine * 5 < all - mine;
@@ -1919,7 +1964,7 @@ static class App
     {
         return Regex.Replace(Regex.Replace(s ?? "", "\\s+", " "), "[\\s.!?~,。！？]+$", "").Trim().ToLowerInvariant();
     }
-    static bool SameText(string a, string b) { return NormText(a) == NormText(b); }
+    public static bool SameText(string a, string b) { return NormText(a) == NormText(b); }
     static IntPtr msgListWin = IntPtr.Zero;
     static DateTime msgListAt = DateTime.MinValue;
     static string hoverKey;
@@ -2179,9 +2224,9 @@ static class App
                     {
                         string sent = FindSent(text);
                         if (sent != null) { ko = sent; mark = "✎"; } // 도우미로 보낸 말 — 내가 쓴 한국어 그대로
-                        else { ko = engine.Call("ko", "", text, 12000)[0]; mark = "↩"; }
+                        else { ko = engine.Call("ko", Lang, text, 12000)[0]; mark = "↩"; }
                     }
-                    else ko = engine.Call("ko", "", text, 12000)[0];
+                    else ko = engine.Call("ko", Lang, text, 12000)[0]; // Lang = 막대에서 고른 상대 언어(표를 고를 때만 쓴다)
                     // 그대로 왔다 = 이미 내 말(영어 사용자의 영어, 이름) — 아무것도 덧그리지 않는다.
                     if (mark != "✎" && SameText(ko, text)) { ko = ""; mark = ""; }
                     Log.Write("말풍선 " + (mine ? "(나) " : "") + (given != null ? "" : "(그림) ") + "[" + text + "] → [" + ko + "]");
@@ -2391,7 +2436,7 @@ static class App
                 {
                     try
                     {
-                        string[] back = engine.Call("ko", "", outText, 8000);
+                        string[] back = engine.Call("ko", lang, outText, 8000);
                         Pop(head, outText + "\n↩ " + back[0], false, 6000);
                     }
                     catch { }
@@ -2529,7 +2574,7 @@ static class App
         {
             try
             {
-                string[] r = engine.Call("ko", "", text, 12000);
+                string[] r = engine.Call("ko", Lang, text, 12000);
                 Log.Write("받음 [" + text + "] → [" + r[0] + "] (" + r[1] + ")");
                 if (SameText(r[0], text)) return; // 이미 내 말이었다
                 ui.BeginInvoke((MethodInvoker)delegate { note.Pop(text.Trim(), r[0], at, false, false, 15000); });

@@ -73,7 +73,7 @@ test('config.json: 일본어 자막의 히로시마·간사이 사투리와 も�
   const cfg = require('../config.json');
   const sub = load({ config: cfg }).peek('subPrep');
   // 유튜브 sjPFFTHY2Jo(びったれ!!! — 히로시마 말 드라마, 일본어 자동 자막만 있음)에서 구글이 틀리던 줄
-  assert.equal(sub('はい。もしもし。流れです。', 'ja'), 'はい。こんにちは。流れです。'); // 만약 → 안녕하세요
+  assert.equal(sub('はい。もしもし。流れです。', 'ja'), 'はい。もしもし。流れです。'); // 한국어로만 '만약' 이 됐다 — 모든 언어에 듣는 이 표가 아니라 ja→ko 배운 말 표에서 고친다(2026-12-23)
   assert.equal(sub('すぐ離婚じゃけんね。', 'ja'), 'すぐ離婚だからね。'); // 이혼이 아닙니다 → 이혼이니까
   assert.equal(sub('ちょっと送り返してくるだけでいいけん。', 'ja'), 'ちょっと送り返してくるだけでいいから。');
   assert.equal(sub('3時頼んだけんの。', 'ja'), '3時頼んだからね。');
@@ -81,7 +81,7 @@ test('config.json: 일본어 자막의 히로시마·간사이 사투리와 も�
   assert.equal(sub('ああ、入っとらんかったか。', 'ja'), 'ああ、入っていなかったか。');
   assert.equal(sub('まだ正式には逮捕しとらんけ。', 'ja'), 'まだ正式には逮捕していないから。');
   assert.equal(sub('来年新しい店舗出そうと思っとるんよ。', 'ja'), '来年新しい店舗出そうと思っているんよ。');
-  assert.equal(sub('話があるんじゃ。', 'ja'), '話があるんだ。');
+  assert.equal(sub('触るんじゃねえ！', 'ja'), '触るんじゃねえ！'); // んじゃ → んだ 는 '만지지 마' 를 뒤집어 뺐다(2026-12-23) — 구글이 んじゃ 를 안다
   assert.equal(sub('食べていけんからじゃろうが。', 'ja'), '食べていけないからだろうが。'); // 食べていけん = 먹고 살 수 없다
   assert.equal(sub('あんな親ならおらん方が良かった。', 'ja'), 'あんな親ならいない方が良かった。');
   assert.equal(sub('わしはもうだめじゃ。', 'ja'), '俺はもうだめじゃ。');
@@ -111,11 +111,12 @@ test('config.json: 중국 드라마 관용구·호칭을 구글이 아는 말로
   assert.equal(sub('現在外面風聲很緊', 'zh-TW'), '現在外面形势很紧张');
   assert.equal(sub('马光良你个杀千刀的', 'zh-CN'), '马光良你个该死的');
   assert.equal(sub('他这是黄鼠狼给鸡拜年，没安好心', 'zh-CN'), '他这是不怀好意');
-  assert.equal(sub('有没有对象啊', 'zh-CN'), '有没有恋人啊');
-  assert.equal(sub('我对象被接到运输队了', 'zh-CN'), '我恋人被接到运输队了');
-  assert.equal(sub('是不是告我状了', 'zh-CN'), '是不是说我的坏话了');
-  assert.equal(sub('你告诉我我找他算账去', 'zh-CN'), '你告诉我我找他理论去');
-  assert.equal(sub('朱老大的媳妇周英子', 'zh-CN'), '朱老大的妻子周英子');
+  assert.equal(sub('有没有对象啊', 'zh-CN'), '有没有男女朋友啊');
+  assert.equal(sub('我对象被接到运输队了', 'zh-CN'), '我对象被接到运输队了'); // 구글이 안다('My partner')
+  assert.equal(sub('这是我对象', 'zh-CN'), '这是我恋人'); // 'This is my object'
+  assert.equal(sub('是不是告我状了', 'zh-CN'), '是不是举报我了'); // 告状 = 이르다·고자질
+  assert.equal(sub('你告诉我我找他算账去', 'zh-CN'), '你告诉我我找他报仇去');
+  assert.equal(sub('朱老大的媳妇周英子', 'zh-CN'), '朱老大的媳妇周英子'); // 뒤에 이름이 붙은 것은 구글이 안다
   assert.equal(sub('她小叔子来了', 'zh-CN'), '她丈夫的弟弟来了');
   assert.equal(sub('你是听不懂人话？', 'zh-CN'), '你是听不懂话？');
   // 다른 뜻의 같은 글자는 그대로
@@ -130,15 +131,15 @@ test('config.json: 중국 영화 자막의 한두 글자 줄·군대 말·관용
   // 유튜브 6WH6pVFQy44(중국 영화, 번체 자막) — 구글이 한 글자 줄을 사전 낱말로 옮겼다(30개 언어 모두 같은 실수)
   assert.equal(sub('走', 'zh-TW'), '走吧'); // 걷다 · Walk → 가자 · Let's go
   assert.equal(sub('走了', 'zh-TW'), '走吧'); // 다 쓴 · Gone
-  assert.equal(sub('走走走走', 'zh-TW'), '走吧，走吧'); // 도보 도보 도보
+  assert.equal(sub('走走走走', 'zh-TW'), '走，走！'); // 도보 도보 도보
   assert.equal(sub('好', 'zh-TW'), '好的'); // 좋은 · good → 좋아요 · OK
   assert.equal(sub('對', 'zh-TW'), '對啊'); // 오른쪽 · right
   assert.equal(sub('对', 'zh-CN'), '对啊');
   assert.equal(sub('快', 'zh-TW'), '快點'); // 빠른 → 서둘러요
   assert.equal(sub('給', 'zh-TW'), '拿去吧'); // 주다 → 가져가
-  assert.equal(sub('衝', 'zh-TW'), '衝啊！'); // 서두르다 → 가!
-  assert.equal(sub('上', 'zh-TW'), '衝啊！'); // 우수한 · superior
-  assert.equal(sub('注意', 'zh-TW'), '小心點'); // 알아채다 · Notice → 조심하세요
+  assert.equal(sub('衝', 'zh-TW'), '冲上去！'); // 서두르다 → 앞으로! (衝啊 는 여러 언어에서 '¡Ir!·Gehen!' 이 됐다)
+  assert.equal(sub('上', 'zh-TW'), '冲上去！'); // 우수한 · superior
+  assert.equal(sub('注意', 'zh-TW'), '大家注意！'); // 알아채다 · Notice → 조심하세요
   assert.equal(sub('臥倒', 'zh-TW'), '趴到地上'); // 누워서 · Lying down → 땅바닥에 엎드려
   assert.equal(sub('明確', 'zh-TW'), '明白了'); // 분명한 · clear → 이해했다 · Understood
   assert.equal(sub('等等', 'zh-TW'), '等一下'); // 등. · etc.
@@ -153,7 +154,7 @@ test('config.json: 중국 영화 자막의 한두 글자 줄·군대 말·관용
   assert.equal(sub('我今天非收拾你不可', 'zh-TW'), '我今天非教訓你不可'); // 상대해야 해요 → 한 수 가르쳐야 해
   assert.equal(sub('那些女的到底什麼路子', 'zh-TW'), '那些女的到底什麼來頭');
   assert.equal(sub('進行地毯式地搜查', 'zh-TW'), '進行全面搜查'); // 카펫 검색
-  assert.equal(sub('應該是自製的', 'zh-TW'), '可能是自製的'); // 집에서 만들어야지 → 아마 집에서 만든 것
+  assert.equal(sub('應該是自製的', 'zh-TW'), '應該是自製的'); // '~해야 한다' 까지 '아마' 로 바뀌어 뺐다(2026-12-23)
   // 그 말이 든 긴 줄·다른 뜻은 그대로
   for (const s of ['走路去', '好的', '好久不見', '快樂', '對不起', '來了', '算了吧', '等等我', '注意安全', '收拾你的東西', '他身體素質很差', '上班', '給我', '明白了嗎']) {
     assert.equal(sub(s, 'zh-TW'), s, s);

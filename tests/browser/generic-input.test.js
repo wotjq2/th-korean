@@ -12,6 +12,12 @@ const T = { timeout: 60000 };
 const TH_ROW = 'ส้มโอ ผลไม้ไทย ราคาถูก ส่งฟรีทั่วประเทศ รีวิวจากลูกค้าจริง ';
 const koSearch = (u) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>검색</title></head><body>
 <form onsubmit="return false"><input id="q" name="q" type="text"></form><p>검색 결과</p>${u.searchParams.get('r') ? `<div>${TH_ROW.repeat(8)}</div>` : ''}</body></html>`;
+// 한국어 사이트인데 lang="en" 이고 영어 파일 이름·코드가 많다(2026-12-31 사용자의 자료 사이트: 한글 449·로마자 1,034, 코드 1,344).
+// ?en=1 이면 진짜 영어 사이트.
+const wrongLang = (u) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>자료 검색</title></head><body>
+<form onsubmit="return false"><input id="q" name="q" type="text"></form>
+${u.searchParams.get('en') ? '<p>The latest news and stories for you, from all over the world. '.repeat(20) : `<p>${'영화 드라마 음악 만화 게임 도서 교육 최신 인기 검색 순위 '.repeat(20)}</p><p>${'VA - Best Ballads (2020) 1080p '.repeat(70)}</p>`}
+<script>/* ${'function advertisement(banner) { return banner; } '.repeat(35)} */</script></body></html>`;
 // 뒤로 가기 캐시(bfcache)에 들어가는 페이지 — no-store 를 붙이지 않는다.
 const backSite = (u) => (res) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -24,7 +30,7 @@ describe('보통 사이트 입력칸', () => {
   let S;
   let t;
   before(async () => {
-    S = await open({ pages: { ...PAGES, 'search.example.com': koSearch, 'back.example.com': backSite }, glossary: '' });
+    S = await open({ pages: { ...PAGES, 'search.example.com': koSearch, 'back.example.com': backSite, 'wrong.example.com': wrongLang }, glossary: '' });
     await S.setMyLang('ko');
     t = await S.chrome.tab();
   });
@@ -70,6 +76,26 @@ describe('보통 사이트 입력칸', () => {
     await new Promise((r) => setTimeout(r, 1500));
     assert.doesNotMatch(await pick('th'), /태/);
     assert.equal(await typeEnter('포도'), '포도');
+  });
+
+  // 2026-12-31 사용자: 언어를 고르지 않았고 한국어 사이트인데 왜 '→ EN' 이 나오나.
+  test('lang="en" 이라고 잘못 밝힌 한국어 사이트: 고르지 않으면 단추도 없고 한국어 그대로', T, async () => {
+    await S.setStore({ 'gm:confirmSearch': true, 'gm:typeLang': '' });
+    const chip = `(() => { const c = document.getElementById('lzk-thchip'); return c && c.style.display !== 'none' ? c.textContent : ''; })()`;
+    await t.go('https://wrong.example.com/');
+    await t.until(`document.querySelector('#lzk-langbar')`, 10000, '언어 막대');
+    await new Promise((r) => setTimeout(r, 3000)); // 2.5초마다 다시 보는 것까지
+    await t.typeIn('#q', '발라드');
+    assert.equal(await t.ev(chip), '');
+    await t.enter();
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal(await t.ev(`document.getElementById('q').value`), '발라드');
+    // 진짜 영어 사이트에서는 예전처럼
+    await t.go('https://wrong.example.com/?en=1');
+    await t.until(`document.querySelector('#lzk-langbar')`, 10000, '언어 막대');
+    await new Promise((r) => setTimeout(r, 1000));
+    await t.typeIn('#q', '발라드');
+    assert.match(await t.ev(chip), /EN/);
   });
 
   test('뒤로 가기로 돌아온 페이지도 푼 언어를 따른다', T, async () => {

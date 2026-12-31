@@ -228,12 +228,12 @@ function describe(t) {
     `■ ${t.p4t}`, ...steps(t.p4s1, t.p4s2, t.p4s3), `- ${t.p4n}`, '',
     `■ ${t.p5t}`, ...steps(t.p5s1, t.p5s2, t.p5s3), `- ${t.p5n}`, `- ${t.dhelp}`, '',
     `■ ${t.hpriv}`, `- ${t.dpriv}`, `- https://raw.githubusercontent.com/wotjq2/th-korean/main/${LINKS[t.L] || 'PRIVACY.en.md'}`, '',
-    `■ ${duty}`, `- ${wrong}`, `- ${asIs}`,
-    `- ${data}: OpenSubtitles (OPUS), TED, Tatoeba, Global Voices, Wiktionary, Basic Korean Dictionary (National Institute of Korean Language)`,
-    '- https://github.com/wotjq2/th-korean-glossary/blob/main/SOURCES.md', '',
+    `■ ${duty}`, `- ${wrong}`, `- ${asIs}`, `- ${data}: https://github.com/wotjq2/th-korean-glossary/blob/main/SOURCES.md`, '',
     `■ ${t.hlang} (31)`, NATIVE.join(' · ')];
   const s = L.map(plain).join('\n') + '\n';
   if (s.length > 16000) throw new Error(`${t.L}: 설명이 ${s.length}자 — 16,000자까지`);
+  // 자료 이름을 늘어놓았다가 1.39.4 가 거부됐다(2026-12-24, Yellow Argon '불필요한 키워드') — 이름은 SOURCES.md 와 확장 창에만
+  if (/OpenSubtitles|OPUS|\bTED\b|Tatoeba|Global Voices|Wiktionary|Basic Korean Dictionary|National Institute/.test(s)) throw new Error(`${t.L}: 스토어 설명에 자료 이름을 넣지 않는다`);
   return s;
 }
 

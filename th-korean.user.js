@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         태국 사이트 한국어
 // @namespace    https://github.com/local/th-korean
-// @version      1.39.4
+// @version      1.39.5
 // @description  외국어 사이트·메신저·영상을 내 언어(기본 한국어)로 읽고, 내 언어로 쓴 말을 30개 언어로 바꿉니다. 지원: 라자다·쇼피 여러 나라(그 나라 말로 검색, 상품 이름·사진 글자), 아무 사이트 입력칸(외국어 페이지는 그 페이지 언어로), 페이스북 메신저(어느 언어든 ↔ 내 언어), 유튜브·웹 영상 자막(외국어 영상은 자동) + 목소리 더빙(선택)
 // @author       local
 // @match        https://www.lazada.co.th/*
@@ -7342,26 +7342,75 @@
     return { iw: 'he', in: 'id', fil: 'tl', jw: 'jv' }[base] || base;
   }
 
-  // 페이지 언어 알아보기. 글자 수만 센다(앞 30만 자까지). 그 언어 글자가 30자 이상이고 내 언어 글자보다 많아야
+  // 로마자 언어끼리(독일어 사용자가 lang="en" 이라고 적힌 독일 사이트에)는 글자로 못 가른다 — 자주 쓰는 짧은 낱말로 견준다.
+  const PAGE_LATIN_WORDS = {
+    en: 'the and of to is you that it for with this are not your from have was be on what',
+    de: 'der die und das ist nicht ein eine sie mit für auf den ich zu von sich auch wir dem',
+    es: 'el los las que una por con para del es como más pero su está al lo se y muy',
+    fr: 'le les des et est une pour dans que vous pas sur avec qui du ce nous sont au plus',
+    it: 'il di che è per non una sono con del della gli più anche nel alla questo ma si le',
+    pt: 'o que não uma para com os do da em você mais por se no na são como mas ao',
+    pl: 'i nie w na się z do jest to że jak ale za po od dla są tym przez lub',
+    tr: 've bir bu için ile da de çok ne ben değil var daha gibi olarak sen kadar mi her en',
+    vi: 'và của là không có được cho một người trong với các này những đã khi để bạn như từ',
+    id: 'yang dan di tidak ini untuk dengan itu dari anda adalah bisa pada akan saya kami atau karena juga bahwa',
+    ms: 'yang dan di tidak ini untuk dengan itu dari anda ialah boleh pada akan saya kami atau kerana juga bahawa',
+    tl: 'ang ng sa mga na at ay hindi ko mo para ito ka siya kung may niya namin lang ako',
+  };
+  // 두 로마자 언어 가운데 a 의 낱말이 더 많은가. 둘 다 쓰는 낱말(인도네시아어·말레이어의 yang …)은 세지 않는다.
+  function latinPageIs(text, a, b) {
+    if (!PAGE_LATIN_WORDS[a] || !PAGE_LATIN_WORDS[b] || a === b) return false;
+    const wa = PAGE_LATIN_WORDS[a].split(' ');
+    const wb = PAGE_LATIN_WORDS[b].split(' ');
+    const onlyA = new Set(wa.filter((w) => !wb.includes(w)));
+    const onlyB = new Set(wb.filter((w) => !wa.includes(w)));
+    let na = 0;
+    let nb = 0;
+    for (const [w] of text.toLowerCase().matchAll(/\p{L}+/gu)) {
+      if (onlyA.has(w)) na++;
+      else if (onlyB.has(w)) nb++;
+    }
+    return na > nb;
+  }
+
+  // 페이지에 보이는 글(앞 30만 자). body.textContent 는 <script>·<style> 속 코드까지 로마자로 세고, 우리 창(설정 등)의 글도 섞인다.
+  function pageShownText() {
+    if (!document.body) return '';
+    const skip = (n) => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(n.nodeName) || /^lzk-/.test(n.id || '');
+    // 5 = 요소(1) + 글(4). 답: 1 = 받음, 2 = 속까지 버림, 3 = 요소는 지나감
+    const walk = document.createTreeWalker(document.body, 5, { acceptNode: (n) => (n.nodeType === 3 ? 1 : skip(n) ? 2 : 3) });
+    const out = [];
+    for (let len = 0; len < 300000 && walk.nextNode(); ) {
+      out.push(walk.currentNode.data);
+      len += walk.currentNode.data.length + 1;
+    }
+    return out.join(' ').slice(0, 300000);
+  }
+
+  // 페이지 언어 알아보기. 보이는 글자 수만 센다(앞 30만 자까지). 그 언어 글자가 30자 이상이고 내 언어 글자보다 많아야
   // (여러 언어가 같이 쓰는 글자는 두 배) — 태국어가 조금 섞인 한국 여행 블로그에서 한국어 검색을 바꿔 버리지 않게.
+  // 로마자는 다섯 배(글자 여섯에 하나가 내 글자면 내 언어 페이지): 어느 나라 페이지에나 상표·파일 이름·주소가 로마자로 많고,
+  // lang="en" 은 만들 때의 기본값이 그대로 남은 사이트가 많다. 2026-12-31 사용자: 한국어 자료 사이트(lang="en", 보이는 글자
+  // 한글 449·로마자 1,034, 코드까지 세면 615·2,392)에서 언어를 고르지 않았는데 '→ EN' 이 뜨고 검색어가 영어로 바뀌었다.
   //  1) html lang 이 목록의 언어면 그것(글자 수로 맞는지 본다). 태국어는 예전처럼 lang=th 이면 바로.
   //  2) 없거나 안 맞으면 제 글자로 아는 언어(가장 많은 것), 한자만 있으면 간체·번체·광둥어, 키릴 = 러시아어,
   //     아랍 글자 = 아랍어, 데바나가리 = 힌디어. 로마자만 있고 lang 이 없으면 모른다('').
-  function detectPageLang() {
+  const detectPageLang = () => pageLangFrom(document.documentElement.lang, pageShownText);
+  function pageLangFrom(rawLang, getText) {
     const langs = myTypeLangs();
     const usable = (id) => {
       if (!id || id.split('-')[0] === MY2) return '';
       const hit = langs.find((l) => l.id === id) || langs.find((l) => l.id === id.split('-')[0]);
       return hit ? hit.id : '';
     };
-    const declared = pageLangId(document.documentElement.lang);
+    const declared = pageLangId(rawLang);
     // 사이트가 내 언어 페이지라고 밝혔으면(구글·네이버·유튜브·페이스북의 한국어 화면) 내 언어 페이지다 — 검색 결과·댓글에 외국어가
     // 많아도. 2026-12-12 사용자: 번역 단추에서 태국어를 골라 검색한 뒤 풀어도 계속 태국어로 바뀌었다 — 검색 결과의 태국어를 보고
     // '태국어 페이지' 로 알아, 풀면 페이지 언어(태국어)로 돌아갔다. 크롬을 다시 켜야(결과 화면이 없어야) 풀렸다.
     if (declared && declared.split('-')[0] === MY2) return '';
     const attr = usable(declared);
     if (attr === 'th') return 'th';
-    const text = (document.body?.textContent || '').slice(0, 300000);
+    const text = getText();
     const counts = Object.create(null);
     let han = '';
     for (let i = 0; i < text.length; i++) {
@@ -7378,8 +7427,8 @@
     // 내 언어 글자(로마자 언어면 셀 수 없다 — 견주지 않는다).
     const mineKey = MY_SCRIPT ? pageScriptOf(MY2) : '';
     const mine = mineKey ? counts[mineKey] || 0 : 0;
-    const enough = (k) => k !== mineKey && (counts[k] || 0) >= GENERIC_MIN_THAI && counts[k] > mine * (PAGE_SHARED.includes(k) ? 2 : 1);
-    if (attr && enough(pageScriptOf(attr))) return attr;
+    const enough = (k) => k !== mineKey && (counts[k] || 0) >= GENERIC_MIN_THAI && counts[k] > mine * (k === 'lat' ? 5 : PAGE_SHARED.includes(k) ? 2 : 1);
+    if (attr && enough(pageScriptOf(attr))) return pageScriptOf(attr) === 'lat' && latinPageIs(text, MY2, attr) ? '' : attr;
     let best = '';
     for (const k of PAGE_OWN) if (enough(k) && (!best || counts[k] > counts[best])) best = k;
     if (best) return usable(best === 'ko' ? 'ko' : best);
